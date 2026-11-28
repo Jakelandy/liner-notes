@@ -123,7 +123,7 @@ h1, h2 { font-family: Fraunces, Georgia, serif; font-weight: 600; letter-spacing
 .album-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
 .album-title { margin: .2rem 0 0; font-size: clamp(1.6rem, 3.6vw, 2.4rem); line-height: 1.1; }
 .album-meta { color: var(--ink-2); margin: .3rem 0 0; }
-.album-actions { display: flex; gap: .5rem; }
+.album-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 
 .modes {
   display: inline-flex; gap: 4px; padding: 4px; margin: 1.4rem 0 0; border-radius: 999px;
