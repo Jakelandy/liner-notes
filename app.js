@@ -480,7 +480,7 @@
     $('#addTabs').hidden = true;
     $('#qAlbum').value = album.title.replace(/\s*[([].*?(remaster|deluxe|edition|version|anniversary).*?[)\]]/ig, '').trim();
     $('#qArtist').value = (album.artist || '').split(',')[0].trim();
-    search();
+    search(album.mbid);
   }
   $('#editionsBtn').onclick = () => current && openEditions(current);
 
@@ -567,7 +567,7 @@
     for (const im of images || []) {
       const types = im.types || [];
       const t = im.thumbnails || {};
-      const base = { src: https(t['1200'] || t.large || t['500'] || im.image), full: https(im.image), comment: im.comment || '' };
+      const base = { src: https(t['1200'] || t.large || t['500'] || im.image), full: https(im.image), thumb: https(t['250'] || t.small || ''), comment: im.comment || '' };
       let placed = false;
       if (types.includes('Front') && !haveFront) { out.push({ ...base, type: 'front' }); haveFront = placed = true; }
       if (types.includes('Back') && !haveBack) { out.push({ ...base, type: 'back' }); haveBack = placed = true; }
@@ -585,20 +585,88 @@
     return r.json();
   }
 
+  // MusicBrainz allows about one request a second and refuses ones that come faster, so every request
+  // to it goes through this queue, spaced out, and a refused one is tried again after a pause.
+  let mbChain = Promise.resolve(), mbLast = 0;
+  function mbJson(url) {
+    const run = async () => {
+      for (let attempt = 0; ; attempt++) {
+        const wait = mbLast + 1100 - Date.now();
+        if (wait > 0) await sleep(wait);
+        mbLast = Date.now();
+        try { return await fetchJson(url); }
+        catch (e) { if (attempt >= 2) throw e; await sleep(1500 * (attempt + 1)); }
+      }
+    };
+    const p = mbChain.then(run, run);
+    mbChain = p.catch(() => {});
+    return p;
+  }
+
+  // Every edition of an album (a MusicBrainz release group). Unlike a title search this finds them all,
+  // and each one says how many scans it has and whether there's a back cover.
+  const MB_ROOT = 'https://musicbrainz.org/ws/2/';
+  async function editionsOf(rgid) {
+    const d = await mbJson(`${MB_ROOT}release?release-group=${rgid}&inc=media+labels+artist-credits&fmt=json&limit=100`).catch(() => null);
+    return (d && d.releases) || [];
+  }
+  const caaCount = rel => (rel['cover-art-archive'] ? rel['cover-art-archive'].count || 0 : null);
+  // A release's scans. If the archive's full listing can't be loaded, fall back to its direct
+  // front and back image links, which work anywhere an image can load.
+  async function scansFor(rel) {
+    const info = rel['cover-art-archive'];
+    if (info && !info.count) return [];
+    try {
+      const d = await fetchJson(CAA + rel.id);
+      return mapCaa((d && d.images) || []);
+    } catch {
+      if (!info) return [];
+      const out = [];
+      for (const side of ['front', 'back']) {
+        if (info[side]) out.push({ type: side, src: `${CAA}${rel.id}/${side}-1200`, full: `${CAA}${rel.id}/${side}`, thumb: `${CAA}${rel.id}/${side}-250`, comment: '' });
+      }
+      return out;
+    }
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Add every edition of the albums a search found (a title search misses spellings like "Something / Anything?"),
+  // with the edition the search ranked first kept at the top.
+  async function withAllEditions(found, stale, box) {
+    const groups = [...new Set(found.map(r => r['release-group'] && r['release-group'].id).filter(Boolean))].slice(0, 2);
+    const byId = new Map(found.map(r => [r.id, r]));
+    for (const rgid of groups) {
+      if (stale()) return found;
+      if (box) box.replaceChildren(h('p', { class: 'status' }, 'Finding every edition…'));
+      for (const rel of await editionsOf(rgid)) byId.set(rel.id, { ...byId.get(rel.id), ...rel });
+    }
+    return [...byId.values()].slice(0, 40);
+  }
+
   let searchId = 0;
-  async function search() {
+  async function search(knownRelease) {
     const album = $('#qAlbum').value.trim(), artist = $('#qArtist').value.trim();
     if (!album && !artist) { $('#qAlbum').focus(); return; }
     const my = ++searchId;
     const box = $('#results');
     box.replaceChildren(h('p', { class: 'status' }, 'Searching MusicBrainz…'));
-    const query = [album && `release:${q(album)}`, artist && `artist:${q(artist)}`].filter(Boolean).join(' AND ');
     let data;
-    try { data = await fetchJson(`${MB}?query=${encodeURIComponent(query)}&fmt=json&limit=25`); }
-    catch { box.replaceChildren(h('p', { class: 'status' }, 'Couldn’t reach MusicBrainz. Check your connection and try again.')); return; }
+    try {
+      if (typeof knownRelease === 'string') {
+        // We already know an edition of this album: start from it, and its release group brings in the rest
+        const rel = await mbJson(`${MB_ROOT}release/${knownRelease}?inc=release-groups+media+labels+artist-credits&fmt=json`);
+        data = rel ? { releases: [rel] } : null;
+      }
+      if (!data) {
+        const query = [album && `release:${q(album)}`, artist && `artist:${q(artist)}`].filter(Boolean).join(' AND ');
+        data = await mbJson(`${MB}?query=${encodeURIComponent(query)}&fmt=json&limit=25`);
+      }
+    } catch { box.replaceChildren(h('p', { class: 'status' }, 'Couldn’t reach MusicBrainz. Check your connection and try again.')); return; }
     if (my !== searchId) return;
-    const releases = (data && data.releases) || [];
+    let releases = (data && data.releases) || [];
     if (!releases.length) { box.replaceChildren(h('p', { class: 'status' }, 'No releases found. Try a shorter title or leave the artist empty.')); return; }
+    releases = await withAllEditions(releases, () => my !== searchId, box);
+    if (my !== searchId) return;
 
     const status = h('p', { class: 'status' }, `Found ${plural(releases.length, 'pressing')}. Checking which ones have scans…`);
     box.replaceChildren(status);
@@ -615,8 +683,7 @@
         btn);
       row._score = -1;
       row._rel = rel;
-      row._fill = images => {
-        const mapped = mapCaa(images);
+      row._fill = mapped => {
         const c = t => mapped.filter(m => m.type === t).length;
         const nNotes = c('notes');
         row._score = mapped.length ? (c('back') ? 3 : 0) + nNotes * 2 + (c('disc') ? 1 : 0) + (c('front') ? 1 : 0) : -1;
@@ -625,10 +692,8 @@
           : document.createTextNode('No scans for this pressing'));
         row.classList.toggle('dim', !mapped.length);
         const front = mapped.find(m => m.type === 'front') || mapped[0];
-        if (front) {
-          const t = (images.find(i => https(i.image) === front.full) || {}).thumbnails || {};
-          thumb.replaceWith(h('img', { class: 'thumb', src: https(t['250'] || t.small || front.src), alt: '' }));
-        } else thumb.textContent = 'No art';
+        if (front) thumb.replaceWith(h('img', { class: 'thumb', src: front.thumb || front.src, alt: '' }));
+        else thumb.textContent = 'No art';
         btn.disabled = !mapped.length;
         if (replacing) btn.textContent = 'Use these scans';
         btn.onclick = async () => {
@@ -636,7 +701,7 @@
             const own = replacing.images.filter(i => i.blob);   // keep anything uploaded by hand
             const updated = {
               ...replacing, images: [...mapped, ...own], mbid: rel.id, format: formatOf(rel),
-              source: 'Cover Art Archive · edition chosen by hand', edited: true, editionsChecked: true,
+              source: 'Cover Art Archive · edition chosen by hand', edited: true, editionsChecked: 2,
             };
             await store.put(updated);
             dlg.close();
@@ -666,10 +731,9 @@
     const worker = async () => {
       while (next < rows.length) {
         const row = rows[next++];
-        let images = [];
-        try { const d = await fetchJson(CAA + row._rel.id); images = (d && d.images) || []; } catch { /* treat as none */ }
+        const mapped = await scansFor(row._rel);
         if (my !== searchId) return;
-        row._fill(images);
+        row._fill(mapped);
         done++;
         status.textContent = done < rows.length ? `Checked ${done} of ${rows.length} pressings…` : `${plural(rows.length, 'pressing')} checked.`;
         resort();
@@ -682,7 +746,7 @@
       ? `${plural(rows.length, 'pressing')} checked. ${rich} ${rich === 1 ? 'has' : 'have'} a back cover or liner notes.`
       : `${plural(rows.length, 'pressing')} checked. None have a back cover or liner notes yet, so try another title spelling or upload your own scans.`;
   }
-  $('#searchBtn').onclick = search;
+  $('#searchBtn').onclick = () => search();
   [$('#qAlbum'), $('#qArtist')].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }));
   $('#onlyNotes').onchange = () => { if ($('#onlyNotes').checked) [...$$('.result')].sort((a, b) => b._score - a._score).forEach(r => $('#results').append(r)); };
 
@@ -760,22 +824,21 @@
     const c = t => mapped.filter(m => m.type === t).length;
     return (c('back') ? 3 : 0) + c('notes') * 2 + (c('disc') ? 1 : 0) + (c('front') ? 1 : 0);
   };
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   const hasNotesOrBack = rec => rec.images.some(i => i.type === 'back' || i.type === 'notes');
   async function checkRelease(rel) {
-    let imgs = [];
-    try { const d = await fetchJson(CAA + rel.id); imgs = (d && d.images) || []; } catch { /* no scans */ }
-    const mapped = mapCaa(imgs);
+    const mapped = await scansFor(rel);
     return { rel, mapped, s: mapped.length ? richness(mapped) : -1 };
   }
-  // Look through every edition of an album (its MusicBrainz release group) for the best-scanned one
+  // Look through every edition of an album for the best-scanned one, most promising first
   async function richestEdition(rgid, skip) {
-    const d = await fetchJson(`${MB}?query=${encodeURIComponent('rgid:' + rgid)}&fmt=json&limit=50`).catch(() => null);
-    const rels = ((d && d.releases) || []).filter(r => !skip.has(r.id)).slice(0, 24);
+    const rels = (await editionsOf(rgid))
+      .filter(r => !skip.has(r.id) && caaCount(r) !== 0)
+      .sort((a, b) => ((b['cover-art-archive'] || {}).back - (a['cover-art-archive'] || {}).back) || (caaCount(b) - caaCount(a)))
+      .slice(0, 8);
     let best = null;
-    for (let i = 0; i < rels.length; i += 4) {
-      for (const c of await Promise.all(rels.slice(i, i + 4).map(checkRelease))) {
+    for (let i = 0; i < rels.length; i += 3) {
+      for (const c of await Promise.all(rels.slice(i, i + 3).map(checkRelease))) {
         if (c.s >= 0 && (!best || c.s > best.s)) best = c;
       }
       if (best && best.s >= 5) break;   // a back cover and liner notes: good enough
@@ -787,21 +850,20 @@
   async function recordForSpotify(spAlbum) {
     const existing = (await store.all()).find(a => a.spotifyAlbumId === spAlbum.id);
     // Records saved before other editions were checked get one more look, unless their scans were edited by hand
-    if (existing && (existing.editionsChecked || existing.edited || hasNotesOrBack(existing))) return existing;
+    if (existing && ((existing.editionsChecked || 0) >= 2 || existing.edited || hasNotesOrBack(existing))) return existing;
     const artist = (spAlbum.artists || []).map(a => a.name).join(', ');
     let upc = null;
     try { const full = await SP.api('/albums/' + spAlbum.id); upc = full && full.external_ids && full.external_ids.upc; } catch { /* fall back to a name search */ }
 
     let releases = [], byBarcode = false;
     if (upc) {
-      const d = await fetchJson(`${MB}?query=${encodeURIComponent('barcode:' + upc.replace(/^0+(?=\d{12})/, ''))}&fmt=json&limit=10`).catch(() => null);
+      const d = await mbJson(`${MB}?query=${encodeURIComponent('barcode:' + upc.replace(/^0+(?=\d{12})/, ''))}&fmt=json&limit=10`).catch(() => null);
       releases = (d && d.releases) || [];
       byBarcode = releases.length > 0;
-      if (!byBarcode) await sleep(1100);   // MusicBrainz allows one request a second
     }
     if (!releases.length) {
       const query = `release:${q(spAlbum.name.replace(/\s*[([].*?(remaster|deluxe|edition|version).*?[)\]]/ig, ''))}` + (artist ? ` AND artist:${q(artist.split(',')[0])}` : '');
-      const d = await fetchJson(`${MB}?query=${encodeURIComponent(query)}&fmt=json&limit=10`).catch(() => null);
+      const d = await mbJson(`${MB}?query=${encodeURIComponent(query)}&fmt=json&limit=10`).catch(() => null);
       releases = (d && d.releases) || [];
     }
 
@@ -812,7 +874,6 @@
     // No back cover or notes on this edition? Another edition of the same album may have them.
     const rgid = releases.map(r => r['release-group'] && r['release-group'].id).find(Boolean);
     if ((!best || best.s < 3) && rgid) {
-      await sleep(1100);
       const other = await richestEdition(rgid, new Set(checked.map(c => c.rel.id)));
       if (other && (!best || other.s > best.s)) { best = other; how = 'scans from another edition'; }
     }
@@ -825,7 +886,7 @@
       title: spAlbum.name, artist, year: (spAlbum.release_date || '').slice(0, 4),
       format: best ? formatOf(best.rel) : 'cd',
       source: best ? `Cover Art Archive · ${how}` : 'Spotify',
-      added: existing ? existing.added : Date.now(), images, editionsChecked: true,
+      added: existing ? existing.added : Date.now(), images, editionsChecked: 2,
     };
     await store.put(rec);
     return rec;
