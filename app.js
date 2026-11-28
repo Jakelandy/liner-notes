@@ -664,7 +664,7 @@
   const SP = (() => {
     const get = k => { try { return localStorage.getItem('ln-sp-' + k); } catch { return null; } };
     const set = (k, v) => { try { if (v == null) localStorage.removeItem('ln-sp-' + k); else localStorage.setItem('ln-sp-' + k, v); } catch { /* storage blocked */ } };
-    const redirectUri = () => location.origin + location.pathname;
+    const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
     const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
     async function login(clientId) {
@@ -694,7 +694,7 @@
       const q = new URLSearchParams(location.search);
       if (!q.has('code') && !q.has('error')) return null;
       const stateOk = q.get('state') && q.get('state') === get('state');
-      history.replaceState(null, '', location.pathname + (get('return') || ''));
+      history.replaceState(null, '', location.pathname.replace(/index\.html$/, '') + (get('return') || ''));
       try {
         if (q.has('error')) return 'denied';
         if (!stateOk) return 'failed';

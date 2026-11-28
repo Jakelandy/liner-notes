@@ -1,5 +1,7 @@
 # Liner Notes
 
+**Live at https://jakelandy.github.io/liner-notes/**
+
 A record shelf where each album is the whole object, not just a cover thumbnail:
 
 - **Sleeve**: a 3D jacket. Click to turn it over to the back cover, or drag to tilt it.
@@ -23,22 +25,21 @@ Each album is matched to its exact release by barcode (Spotify's UPC, looked up 
 Setup, once (the app walks you through it from the **Connect Spotify** button):
 
 1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard), with **Web API** ticked.
-2. Add the page's address as a Redirect URI. Spotify doesn't accept `localhost`, so locally use `http://127.0.0.1:8000/`.
+2. Add the page's address as a Redirect URI: `https://jakelandy.github.io/liner-notes/` for the live site, and `http://127.0.0.1:8000/` if you also run it on your computer (Spotify doesn't accept `localhost`).
 3. Paste the app's Client ID into Liner Notes and sign in.
 
 Sign-in uses Spotify's browser-only flow (PKCE), so there's no client secret and no server. The app only asks to see what's playing, and the sign-in is kept in this browser.
 
 ## Running it
 
-No build step and no dependencies. Serve the folder with any static server:
+No build step and no dependencies. Every push to `main` publishes the site to GitHub Pages (see `.github/workflows/pages.yml`).
+
+To run it on your computer, serve the folder with any static server:
 
 ```sh
-cd liner-notes
 python3 -m http.server 8000
 # open http://127.0.0.1:8000
 ```
-
-It also works on GitHub Pages or any static host.
 
 ## Keyboard
 
