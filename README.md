@@ -22,11 +22,9 @@ Connect Spotify and the shelf opens whatever album you're playing, on any device
 
 Each album is matched to its exact release by barcode (Spotify's UPC, looked up on MusicBrainz), so you get that release's own back cover and booklet. When the barcode isn't on MusicBrainz, it falls back to searching by title and artist. When nobody has scanned the release, you get Spotify's cover until you add scans. Albums are saved to your shelf the first time they play.
 
-Setup, once (the app walks you through it from the **Connect Spotify** button):
+On the live site, tap **Spotify** in the top bar and approve. The app's Spotify Client ID is built in (it's public by design), and its Redirect URIs are `https://jakelandy.github.io/liner-notes/` and `http://127.0.0.1:8000/`. While the Spotify app is in development mode, only accounts added to it in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) (under **User Management**) can sign in.
 
-1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard), with **Web API** ticked.
-2. Add the page's address as a Redirect URI: `https://jakelandy.github.io/liner-notes/` for the live site, and `http://127.0.0.1:8000/` if you also run it on your computer (Spotify doesn't accept `localhost`).
-3. Paste the app's Client ID into Liner Notes and sign in.
+To run your own copy with your own Spotify app, create an app in the dashboard with **Web API** ticked, add your page's address as a Redirect URI (Spotify doesn't accept `localhost`, so locally use `http://127.0.0.1:8000/`), and put its Client ID in `SPOTIFY_CLIENT_ID` at the top of the Spotify section in `app.js`.
 
 Sign-in uses Spotify's browser-only flow (PKCE), so there's no client secret and no server. The app only asks to see what's playing, and the sign-in is kept in this browser.
 

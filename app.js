@@ -660,6 +660,9 @@
   $('#onlyNotes').onchange = () => { if ($('#onlyNotes').checked) [...$$('.result')].sort((a, b) => b._score - a._score).forEach(r => $('#results').append(r)); };
 
   /* ---------- Spotify: open whatever album is playing ---------- */
+  // Liner Notes' own Spotify app. A Client ID is public by design (PKCE sign-in has no secret).
+  const SPOTIFY_CLIENT_ID = '11b6f5b6be0c491a8087260296efeb50';
+
   const SP = (() => {
     const get = k => { try { return localStorage.getItem('ln-sp-' + k); } catch { return null; } };
     const set = (k, v) => { try { if (v == null) localStorage.removeItem('ln-sp-' + k); else localStorage.setItem('ln-sp-' + k, v); } catch { /* storage blocked */ } };
@@ -720,7 +723,7 @@
       login, finishLogin, api, redirectUri,
       connected: () => !!get('refresh'),
       disconnect: () => ['access', 'refresh', 'expires'].forEach(k => set(k, null)),
-      get clientId() { return get('client') || ''; },
+      get clientId() { return get('client') || SPOTIFY_CLIENT_ID; },
       get follow() { return get('follow') !== '0'; },
       set follow(v) { set('follow', v ? '1' : '0'); },
     };
@@ -849,7 +852,10 @@
     if (msg && !linked) $('#spMsg').textContent = msg;
   }
 
-  $('#npBtn').onclick = () => { $('#spMsg').textContent = ''; drawSpDialog(); $('#spDialog').showModal(); };
+  $('#npBtn').onclick = () => {
+    if (!SP.connected() && SP.clientId) { SP.login(SP.clientId); return; }   // straight to Spotify's approval screen
+    $('#spMsg').textContent = ''; drawSpDialog(); $('#spDialog').showModal();
+  };
   $('#spCopy').onclick = async () => {
     try { await navigator.clipboard.writeText(SP.redirectUri()); $('#spCopy').textContent = 'Copied'; } catch { /* select it instead */ }
     setTimeout(() => { $('#spCopy').textContent = 'Copy'; }, 1500);
