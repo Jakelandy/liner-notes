@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liner Notes</title>
+  <meta name="description" content="Hold your records again: front cover, back cover, liner notes and the disc itself.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" id="homeBtn" aria-label="Back to your shelf">
+      <span class="brand-disc" aria-hidden="true"></span>
+      <span>Liner Notes</span>
+    </button>
+    <button class="btn primary" id="addBtn">+ Add a record</button>
+  </header>
+
+  <!-- Shelf -->
+  <main id="shelfView" class="view">
+    <h1 class="shelf-title">Your shelf</h1>
+    <p class="shelf-sub">Every record, front to back, with the notes and the disc.</p>
+    <div id="shelf" class="shelf"></div>
+  </main>
+
+  <!-- Album viewer -->
+  <main id="albumView" class="view" hidden>
+    <div class="album-head">
+      <div>
+        <h1 id="albumTitle" class="album-title"></h1>
+        <p id="albumMeta" class="album-meta"></p>
+      </div>
+      <div class="album-actions">
+        <button class="btn ghost" id="editBtn">Edit scans</button>
+        <button class="btn ghost danger" id="deleteBtn">Remove</button>
+      </div>
+    </div>
+
+    <nav class="modes" role="tablist" aria-label="What to look at">
+      <button role="tab" data-mode="sleeve" aria-selected="true">Sleeve</button>
+      <button role="tab" data-mode="notes">Liner notes</button>
+      <button role="tab" data-mode="record">Record</button>
+      <button role="tab" data-mode="all">All scans</button>
+    </nav>
+
+    <section class="stage" id="stage" aria-live="polite"></section>
+    <p class="hint" id="hint"></p>
+  </main>
+
+  <!-- Add / edit dialog -->
+  <dialog id="addDialog" class="dialog">
+    <form method="dialog" class="dialog-inner" id="addForm">
+      <div class="dialog-head">
+        <h2 id="dialogTitle">Add a record</h2>
+        <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+      </div>
+      <div class="tabs" role="tablist" id="addTabs">
+        <button type="button" role="tab" data-tab="search" aria-selected="true">Find scans online</button>
+        <button type="button" role="tab" data-tab="upload">Upload my own scans</button>
+      </div>
+
+      <div data-panel="search">
+        <p class="muted small">Searches <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a> and the
+          <a href="https://coverartarchive.org" target="_blank" rel="noopener">Cover Art Archive</a>, where collectors upload scans of every side of their copies. Each pressing has its own scans, so the results show what each one has.</p>
+        <div class="row">
+          <input id="qAlbum" placeholder="Album, e.g. Kind of Blue" autocomplete="off">
+          <input id="qArtist" placeholder="Artist (optional)" autocomplete="off">
+          <button type="button" class="btn primary" id="searchBtn">Search</button>
+        </div>
+        <label class="check"><input type="checkbox" id="onlyNotes" checked> Show pressings with a back cover or liner notes first</label>
+        <div id="results" class="results"></div>
+      </div>
+
+      <div data-panel="upload" hidden>
+        <div class="row">
+          <input id="upTitle" placeholder="Album title" required>
+          <input id="upArtist" placeholder="Artist">
+          <input id="upYear" placeholder="Year" inputmode="numeric" style="max-width:6rem">
+          <select id="upFormat" aria-label="Format">
+            <option value="vinyl">Vinyl</option>
+            <option value="cd">CD</option>
+            <option value="cassette">Cassette</option>
+          </select>
+        </div>
+        <div class="drops">
+          <label class="drop" data-type="front"><input type="file" accept="image/*" hidden><b>Front cover</b><span>1 image</span></label>
+          <label class="drop" data-type="back"><input type="file" accept="image/*" hidden><b>Back cover</b><span>1 image</span></label>
+          <label class="drop" data-type="notes"><input type="file" accept="image/*" multiple hidden><b>Liner notes</b><span>Pages in order</span></label>
+          <label class="drop" data-type="disc"><input type="file" accept="image/*" hidden><b>The disc</b><span>Label or CD face</span></label>
+        </div>
+        <ul id="upList" class="up-list"></ul>
+        <div class="dialog-foot">
+          <button type="button" class="btn primary" id="saveUpload">Save to shelf</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox" hidden>
+    <div class="lb-bar">
+      <span id="lbCaption"></span>
+      <span class="lb-tools">
+        <button class="icon-btn" id="lbPrev" aria-label="Previous scan">‹</button>
+        <button class="icon-btn" id="lbNext" aria-label="Next scan">›</button>
+        <a class="icon-btn" id="lbOpen" target="_blank" rel="noopener" aria-label="Open the full-size image">⤢</a>
+        <button class="icon-btn" id="lbClose" aria-label="Close">✕</button>
+      </span>
+    </div>
+    <div class="lb-canvas" id="lbCanvas"><img id="lbImg" alt=""></div>
+    <p class="lb-hint">Scroll or pinch to zoom · drag to move · double-click to reset</p>
+  </div>
+
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
