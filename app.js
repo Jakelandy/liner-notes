@@ -148,7 +148,7 @@
     const back = byType(album, 'back')[0];
     const face = (img, cls, label) => h('div', { class: 'face ' + cls },
       img ? h('img', { src: srcOf(img), alt: `${label} of ${album.title}`, draggable: 'false' })
-          : missing(`No ${label.toLowerCase()} scan`, 'Use Edit scans to add one.'));
+          : missing(`No ${label.toLowerCase()} scan`, 'Try Other editions for one that has it, or add your own with Edit scans.'));
     const sleeve = h('div', { class: 'sleeve' + (album.format === 'vinyl' ? '' : ' cd') },
       face(front, 'front', 'Front cover'), face(back, 'back', 'Back cover'),
       ...['l', 'r', 't', 'b'].map(s => h('div', { class: 'edge ' + s })));
@@ -200,7 +200,7 @@
     const pages = byType(album, 'notes');
     if (!pages.length) {
       stage.append(h('div', { style: 'width:min(480px,90vw);aspect-ratio:1' },
-        missing('No liner notes yet', 'Use Edit scans to add booklet or insert pages, or search for a pressing that has them.')));
+        missing('No liner notes yet', 'Try Other editions for one whose booklet has been scanned, or add your own pages with Edit scans.')));
       return;
     }
     // Wide scans are usually full spreads, so show those one at a time.
@@ -450,10 +450,13 @@
   /* ---------- Add / edit dialog ---------- */
   const dlg = $('#addDialog');
   let editing = null;   // album being edited, or null for new
+  let replacing = null; // album whose scans a search result will replace
   let staged = [];      // [{type, blob?|src?, full?, comment?}]
 
   function openDialog(album = null) {
     editing = album;
+    replacing = null;
+    $('#searchBtn').textContent = 'Search';
     $('#dialogTitle').textContent = album ? `Edit scans · ${album.title}` : 'Add a record';
     $('#addTabs').hidden = !!album;
     setTab(album ? 'upload' : 'search');
@@ -468,6 +471,18 @@
   }
   $('#addBtn').onclick = () => openDialog();
   $('#editBtn').onclick = () => current && openDialog(current);
+
+  // Pick a different edition of this album and use its scans, keeping the record (and its Spotify link)
+  function openEditions(album) {
+    openDialog();
+    replacing = album;
+    $('#dialogTitle').textContent = `Other editions · ${album.title}`;
+    $('#addTabs').hidden = true;
+    $('#qAlbum').value = album.title.replace(/\s*[([].*?(remaster|deluxe|edition|version|anniversary).*?[)\]]/ig, '').trim();
+    $('#qArtist').value = (album.artist || '').split(',')[0].trim();
+    search();
+  }
+  $('#editionsBtn').onclick = () => current && openEditions(current);
 
   function setTab(t) {
     $$('#addTabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
@@ -525,7 +540,7 @@
     const album = {
       ...(editing || { id: 'own-' + Date.now().toString(36), source: 'My scans', added: Date.now() }),
       title, artist: $('#upArtist').value.trim(), year: $('#upYear').value.trim(), format: $('#upFormat').value,
-      images: staged,
+      images: staged, edited: true,
     };
     await store.put(album);
     dlg.close();
@@ -615,7 +630,19 @@
           thumb.replaceWith(h('img', { class: 'thumb', src: https(t['250'] || t.small || front.src), alt: '' }));
         } else thumb.textContent = 'No art';
         btn.disabled = !mapped.length;
+        if (replacing) btn.textContent = 'Use these scans';
         btn.onclick = async () => {
+          if (replacing) {
+            const own = replacing.images.filter(i => i.blob);   // keep anything uploaded by hand
+            const updated = {
+              ...replacing, images: [...mapped, ...own], mbid: rel.id, format: formatOf(rel),
+              source: 'Cover Art Archive · edition chosen by hand', edited: true, editionsChecked: true,
+            };
+            await store.put(updated);
+            dlg.close();
+            showAlbum(updated, mode);
+            return;
+          }
           const rec = {
             id: 'mb-' + rel.id, mbid: rel.id, title: rel.title, artist: artistName,
             year: (rel.date || '').slice(0, 4), format: formatOf(rel), source: 'Cover Art Archive',
@@ -735,10 +762,32 @@
   };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+  const hasNotesOrBack = rec => rec.images.some(i => i.type === 'back' || i.type === 'notes');
+  async function checkRelease(rel) {
+    let imgs = [];
+    try { const d = await fetchJson(CAA + rel.id); imgs = (d && d.images) || []; } catch { /* no scans */ }
+    const mapped = mapCaa(imgs);
+    return { rel, mapped, s: mapped.length ? richness(mapped) : -1 };
+  }
+  // Look through every edition of an album (its MusicBrainz release group) for the best-scanned one
+  async function richestEdition(rgid, skip) {
+    const d = await fetchJson(`${MB}?query=${encodeURIComponent('rgid:' + rgid)}&fmt=json&limit=50`).catch(() => null);
+    const rels = ((d && d.releases) || []).filter(r => !skip.has(r.id)).slice(0, 24);
+    let best = null;
+    for (let i = 0; i < rels.length; i += 4) {
+      for (const c of await Promise.all(rels.slice(i, i + 4).map(checkRelease))) {
+        if (c.s >= 0 && (!best || c.s > best.s)) best = c;
+      }
+      if (best && best.s >= 5) break;   // a back cover and liner notes: good enough
+    }
+    return best;
+  }
+
   // Find (or build and save) the shelf record for a Spotify album
   async function recordForSpotify(spAlbum) {
     const existing = (await store.all()).find(a => a.spotifyAlbumId === spAlbum.id);
-    if (existing) return existing;
+    // Records saved before other editions were checked get one more look, unless their scans were edited by hand
+    if (existing && (existing.editionsChecked || existing.edited || hasNotesOrBack(existing))) return existing;
     const artist = (spAlbum.artists || []).map(a => a.name).join(', ');
     let upc = null;
     try { const full = await SP.api('/albums/' + spAlbum.id); upc = full && full.external_ids && full.external_ids.upc; } catch { /* fall back to a name search */ }
@@ -756,13 +805,17 @@
       releases = (d && d.releases) || [];
     }
 
-    const checked = await Promise.all(releases.slice(0, 8).map(async rel => {
-      let imgs = [];
-      try { const d = await fetchJson(CAA + rel.id); imgs = (d && d.images) || []; } catch { /* no scans */ }
-      const mapped = mapCaa(imgs);
-      return { rel, mapped, s: mapped.length ? richness(mapped) : -1 };
-    }));
-    const best = checked.filter(c => c.s >= 0).sort((a, b) => b.s - a.s)[0] || null;
+    const checked = await Promise.all(releases.slice(0, 8).map(checkRelease));
+    let best = checked.filter(c => c.s >= 0).sort((a, b) => b.s - a.s)[0] || null;
+    let how = best ? (byBarcode ? 'matched by barcode' : 'matched by title') : '';
+
+    // No back cover or notes on this edition? Another edition of the same album may have them.
+    const rgid = releases.map(r => r['release-group'] && r['release-group'].id).find(Boolean);
+    if ((!best || best.s < 3) && rgid) {
+      await sleep(1100);
+      const other = await richestEdition(rgid, new Set(checked.map(c => c.rel.id)));
+      if (other && (!best || other.s > best.s)) { best = other; how = 'scans from another edition'; }
+    }
 
     const images = best ? best.mapped : [];
     const cover = (spAlbum.images || [])[0];
@@ -771,8 +824,8 @@
       id: 'sp-' + spAlbum.id, spotifyAlbumId: spAlbum.id, mbid: best ? best.rel.id : undefined,
       title: spAlbum.name, artist, year: (spAlbum.release_date || '').slice(0, 4),
       format: best ? formatOf(best.rel) : 'cd',
-      source: best ? (byBarcode ? 'Cover Art Archive · matched by barcode' : 'Cover Art Archive') : 'Spotify',
-      added: Date.now(), images,
+      source: best ? `Cover Art Archive · ${how}` : 'Spotify',
+      added: existing ? existing.added : Date.now(), images, editionsChecked: true,
     };
     await store.put(rec);
     return rec;
