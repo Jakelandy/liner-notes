@@ -27,6 +27,13 @@ jobs:
           mkdir _site
           cp index.html app.js demo.js styles.css _site/
           cp -r fonts _site/
+      - name: Give the scripts and styles this version's address
+        # Browsers keep files for up to 10 minutes. Versioned addresses stop a phone from pairing a new
+        # page with an older copy of the app's code, which left the page blank.
+        run: |
+          v="${GITHUB_SHA::8}"
+          sed -i -E "s/(src|href)=\"(app\.js|demo\.js|styles\.css)\"/\1=\"\2?v=$v\"/g" _site/index.html
+          grep -E "(app|demo)\.js\?v=|styles\.css\?v=" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
