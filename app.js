@@ -193,7 +193,6 @@
     const flipBtn = h('button', { class: 'btn', onclick: flip }, 'Turn over');
     stage.append(h('div', { class: 'sleeve-col' }, wrap, h('div', { class: 'stage-controls' }, flipBtn, zoom)));
     apply(); updateHint();
-    wrap.focus({ preventScroll: true });
   }
 
   /* Liner notes: a booklet you page through */
@@ -827,7 +826,7 @@
   function drawNp(status) {
     const btn = $('#npBtn');
     btn.classList.toggle('live', !!(np && np.playing));
-    if (!SP.connected()) { btn.textContent = 'Connect Spotify'; btn.title = 'Open albums as you play them on Spotify'; }
+    if (!SP.connected()) { btn.textContent = window.innerWidth < 480 ? 'Spotify' : 'Connect Spotify'; btn.title = 'Open albums as you play them on Spotify'; }
     else if (np) {
       btn.textContent = `${np.playing ? '' : '❚❚ '}${np.track} · ${np.artist}`;
       btn.title = status || (np.playing ? 'Now playing on Spotify' : 'Paused on Spotify');
