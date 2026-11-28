@@ -58,8 +58,8 @@
   };
   const fullOf = img => img.full || srcOf(img);
 
-  const TYPE_LABEL = { front: 'Front cover', back: 'Back cover', notes: 'Liner notes', disc: 'Disc', other: 'Other' };
-  const ORDER = ['front', 'back', 'notes', 'disc', 'other'];
+  const TYPE_LABEL = { front: 'Front cover', back: 'Back cover', notes: 'Liner notes', tray: 'Tray card', disc: 'Disc', other: 'Other' };
+  const ORDER = ['front', 'back', 'notes', 'tray', 'disc', 'other'];
   const byType = (album, t) => album.images.filter(i => i.type === t);
   const ordered = album => ORDER.flatMap(t => byType(album, t));
 
@@ -121,6 +121,7 @@
     const n = byType(album, 'notes').length;
     $('[data-mode="notes"]').innerHTML = `Liner notes<span class="n">${n || ''}</span>`;
     $('[data-mode="all"]').innerHTML = `All scans<span class="n">${album.images.length}</span>`;
+    $('[data-mode="sleeve"]').textContent = album.format === 'vinyl' ? 'Sleeve & record' : 'Case & disc';
     setMode(m);
     window.scrollTo(0, 0);
   }
@@ -130,69 +131,188 @@
   });
 
   function setMode(m) {
-    mode = ['sleeve', 'notes', 'record', 'all'].includes(m) ? m : 'sleeve';
+    const discOut = m === 'record';   // old links to the record view open the object with the disc out
+    mode = ['sleeve', 'notes', 'all'].includes(m) ? m : 'sleeve';
     $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
     const stage = $('#stage');
     stage.replaceChildren();
     stage._keys = null;
     stage._setSpin = null;
     $('#hint').textContent = '';
-    ({ sleeve: renderSleeve, notes: renderNotes, record: renderRecord, all: renderAll })[mode](stage, current);
+    if (mode === 'sleeve') renderObject(stage, current, { discOut });
+    else ({ notes: renderNotes, all: renderAll })[mode](stage, current);
   }
 
   const missing = (title, text) => h('div', { class: 'missing' }, h('div', {}, h('b', {}, title), text));
 
-  /* Sleeve: a 3D jacket you can flip and tilt */
-  function renderSleeve(stage, album) {
-    const front = byType(album, 'front')[0];
-    const back = byType(album, 'back')[0];
-    const face = (img, cls, label) => h('div', { class: 'face ' + cls },
-      img ? h('img', { src: srcOf(img), alt: `${label} of ${album.title}`, draggable: 'false' })
-          : missing(`No ${label.toLowerCase()} scan`, 'Try Other editions for one that has it, or add your own with Edit scans.'));
-    const sleeve = h('div', { class: 'sleeve' + (album.format === 'vinyl' ? '' : ' cd') },
-      face(front, 'front', 'Front cover'), face(back, 'back', 'Back cover'),
-      ...['l', 'r', 't', 'b'].map(s => h('div', { class: 'edge ' + s })));
-    const wrap = h('div', { class: 'sleeve-wrap', tabindex: '0', 'aria-label': 'Album sleeve. Press Enter to turn it over.' }, sleeve);
+  /* The record itself, in 3D: a jewel case for CDs and tapes, a sleeve with an inner sleeve for vinyl.
+     Built from the album's own scans, and drawn where a scan is missing. */
+  function renderObject(stage, album, opts = {}) {
+    const isVinyl = album.format === 'vinyl';
+    const front = byType(album, 'front')[0], back = byType(album, 'back')[0];
+    const notes = byType(album, 'notes'), discs = byType(album, 'disc'), tray = byType(album, 'tray')[0];
+    const spineText = [album.artist, album.title].filter(Boolean).join(' · ').toUpperCase();
 
-    let ry = 0, rx = 0;
-    const apply = () => { sleeve.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`; };
-    const showingBack = () => (((Math.round(ry / 180) % 2) + 2) % 2) === 1;
-    const flip = () => { ry = Math.round(ry / 180) * 180 + 180; rx = 0; apply(); updateHint(); };
-    const updateHint = () => {
-      $('#hint').textContent = `${showingBack() ? 'Back' : 'Front'} · click or press Enter to turn it over, drag to tilt`;
+    // Base geometry (in "units") is scaled to the screen with k
+    const W = isVinyl ? 360 : 400, H = isVinyl ? 360 : 352;
+    const width = Math.min(stage.clientWidth || window.innerWidth, 1180);
+    const k = Math.min(isVinyl ? 1.15 : 1.05, (width - 32) / W * (window.innerWidth < 640 ? 0.8 : 0.42),
+      Math.max(0.6, (window.innerHeight - 400) / (H + 40)));   // leave room for the buttons below
+    const u = n => `${(n * k).toFixed(2)}px`;
+    const st = { rx: -12, ry: -18, side: 0, open: false, discOut: false, sleeveOut: false, flip: false, spin: false, disc: 0, drag: false };
+
+    const el = (cls, css, ...kids) => { const d = h('div', { class: cls }, ...kids); d.style.cssText = css; return d; };
+    const img = (im, css = '') => { const i = h('img', { src: srcOf(im), alt: '', draggable: 'false' }); i.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;' + css; return i; };
+    const face = (cls, w, h2, x, y, kids, extra = '') => el('o-face ' + cls, `width:${u(w)};height:${u(h2)};left:${u(x)};top:${u(y)};${extra}`, ...kids);
+    const art = (im, label) => im ? img(im) : missing(`No ${label} scan`, 'Try Other editions, or add one with Edit scans.');
+
+    const obj = el('o-obj', `width:${u(W)};height:${u(H)};margin-left:${u(-W / 2)};margin-top:${u(-H / 2)}`);
+    const scene = el('o-scene', `height:${u(H + 90)}`, obj);
+    const parts = {};
+    const hideTimer = {};
+
+    // The disc: a scan of it if there is one, otherwise a drawn vinyl or CD with the cover as its label
+    const discFace = el('o-disc-face', '');
+    const drawDisc = () => {
+      const real = discs[st.disc];
+      discFace.replaceChildren(real ? img(real, 'border-radius:50%')
+        : el(isVinyl ? 'vinyl' : 'cdface', 'position:absolute;inset:0;border-radius:50%'),
+        real ? null : el('o-label' + (isVinyl ? '' : ' cd'), '', front ? img(front) : null),
+        el('o-hole' + (isVinyl ? '' : ' cd') + (real ? ' real' : ''), ''));
     };
+    drawDisc();
 
-    let start = null;
-    wrap.addEventListener('pointerdown', e => {
-      start = { x: e.clientX, y: e.clientY, ry, moved: false };
-      wrap.setPointerCapture(e.pointerId);
-      sleeve.classList.add('dragging');
-    });
-    wrap.addEventListener('pointermove', e => {
-      if (!start) return;
-      const dx = e.clientX - start.x, dy = e.clientY - start.y;
-      if (Math.abs(dx) + Math.abs(dy) > 4) start.moved = true;
-      ry = start.ry + dx * 0.5;
-      rx = Math.max(-25, Math.min(25, -dy * 0.25));
+    if (isVinyl) {
+      // Layers sit well apart in depth (back -6, record 1, inner sleeve 3, front 8) so the browser never draws them out of order
+      parts.back = face('o-cover', W, W, 0, 0, [art(back, 'back cover')], `transform:translateZ(${u(-6)}) rotateY(180deg)`);
+      // Edges stop just short of the covers: panels that touch them make the browser draw part of a cover behind
+      for (const [cls, w, h2, x, y, t] of [['o-edge', W, 13, 0, -6.5, 'rotateX(90deg)'], ['o-edge', W, 13, 0, W - 6.5, 'rotateX(-90deg)'], ['o-edge', 13, W, W - 6.5, 0, 'rotateY(90deg)']]) {
+        obj.append(face(cls, w, h2, x, y, [], `transform:translateZ(${u(1)}) ${t}`));
+      }
+      const spine = face('o-edge o-spine', 13, W, -6.5, 0, [h('span', {}, spineText)], `transform:translateZ(${u(1)}) rotateY(-90deg)`);
+      parts.disc = el('o-disc', `width:${u(340)};height:${u(340)};left:${u(10)};top:${u(10)}`, discFace);
+      const paper = (im, side) => im ? img(im, 'object-fit:contain;background:#f3ead6')
+        : el('o-paper', '', el('o-paper-hole', ''), h('span', {}, side));
+      parts.sleeve = el('o-sleeve', `width:${u(352)};height:${u(352)};left:${u(4)};top:${u(4)}`,
+        face('o-paperface', 352, 352, 0, 0, [paper(notes[0], 'Inner sleeve')]),
+        face('o-paperface', 352, 352, 0, 0, [paper(notes[1], 'Inner sleeve')], 'transform:rotateY(180deg)'));
+      parts.front = face('o-cover', W, W, 0, 0, [art(front, 'front cover'), el('o-sheen', '')], `transform:translateZ(${u(8)})`);
+      obj.append(parts.back, spine, parts.disc, parts.sleeve, parts.front);
+    } else {
+      parts.back = face('o-inlay', W, H, 0, 0, [art(back, 'back cover'), el('o-plastic', '')], `transform:translateZ(${u(-12)}) rotateY(180deg)`);
+      const spineFace = (x, t) => face('o-cdspine', 12, H, x, 0, [h('span', {}, spineText)], `transform:translateZ(${u(-6)}) ${t}`);
+      obj.append(parts.back, spineFace(-6, 'rotateY(-90deg)'), spineFace(W - 6, 'rotateY(90deg)'),
+        face('o-cdedge', W, 12, 0, -6, [], `transform:translateZ(${u(-6)}) rotateX(90deg)`),
+        face('o-cdedge', W, 12, 0, H - 6, [], `transform:translateZ(${u(-6)}) rotateX(-90deg)`));
+      obj.append(face('o-tray', W, H, 0, 0, [tray ? img(tray) : null, el('o-hub', `width:${u(80)};height:${u(80)};left:${u(160)};top:${u(136)}`)], `transform:translateZ(${u(-2)})`));
+      parts.disc = el('o-disc', `width:${u(320)};height:${u(320)};left:${u(40)};top:${u(16)}`, discFace);
+      const booklet = notes.length ? notes[notes.length - 1] : null;
+      parts.lid = el('o-lid', `width:${u(W)};height:${u(H)}`,
+        face('o-lidface', W, H, 0, 0, [front ? el('o-cover-in', `left:${u(22)}`, img(front)) : null, el('o-hinge', `width:${u(22)}`), el('o-plastic', '')], `transform:translateZ(${u(2)})`),
+        face('o-lidface', W, H, 0, 0, [booklet ? el('o-cover-in', `left:0;right:${u(22)}`, img(booklet)) : null, el('o-hinge r', `width:${u(22)}`), el('o-plastic', '')], `transform:translateZ(${u(-2)}) rotateY(180deg)`));
+      obj.append(parts.disc, parts.lid);
+    }
+
+    // Controls
+    const btn = (label, fn, cls = 'btn') => h('button', { class: cls, onclick: fn }, label);
+    const b = {};
+    if (isVinyl) {
+      b.sleeve = btn('Pull out the inner sleeve', () => { st.sleeveOut = !st.sleeveOut; if (!st.sleeveOut) { st.discOut = false; st.flip = false; st.spin = false; } face0(); apply(); }, 'btn primary');
+      b.flip = btn('Turn the sleeve over', () => { st.flip = !st.flip; apply(); });
+      b.disc = btn('Take the record out', () => { st.discOut = !st.discOut; st.sleeveOut = true; st.flip = false; if (!st.discOut) st.spin = false; face0(); apply(); });
+    } else {
+      b.open = btn('Open the case', () => { st.open = !st.open; if (!st.open) { st.discOut = false; st.spin = false; } face0(); apply(); }, 'btn primary');
+      b.disc = btn('Take the disc out', () => { st.discOut = !st.discOut; st.open = true; if (!st.discOut) st.spin = false; face0(); apply(); });
+    }
+    b.spin = btn('Spin', () => { st.spin = !st.spin; apply(); });
+    b.side = discs.length > 1 ? btn('Next side', () => { st.disc = (st.disc + 1) % discs.length; drawDisc(); apply(); }, 'btn ghost') : null;
+    b.turn = btn('Turn over', () => { st.side = 1 - st.side; st.open = false; st.discOut = false; st.sleeveOut = false; st.flip = false; st.spin = false; st.ry = -18 + 180 * st.side; st.rx = -12; apply(); });
+    b.read = notes.length ? btn(`Read the liner notes (${notes.length})`, () => { location.hash = `#/album/${encodeURIComponent(album.id)}/notes`; }, 'btn ghost') : null;
+    b.zoom = btn('Zoom in', () => openLightbox(album, st.discOut ? (discs[st.disc] || front) : st.flip ? (notes[1] || notes[0]) : st.sleeveOut ? (notes[0] || front) : st.side ? back : front), 'btn ghost');
+    const face0 = () => { if (st.side) { st.side = 0; } st.ry = -6; st.rx = -10; };
+
+    function apply() {
+      // How far the parts reach out, so the whole arrangement can be centred and scaled to fit
+      let min = 0, max = W;
+      if (isVinyl) {
+        if (st.sleeveOut) max = Math.max(max, 4 + 340 + 352);
+        if (st.discOut) max = Math.max(max, 10 + 340 + 230 + 340);
+      } else {
+        if (st.open) min = -W;
+        if (st.discOut) max = Math.max(max, 40 + 340 + 320);
+      }
+      const s = Math.min(1, (width - 24) / ((max - min) * k));
+      const tx = s * (W / 2 - (min + max) / 2) * k * Math.cos(st.ry * Math.PI / 180);
+      obj.style.transition = st.drag ? 'none' : '';
+      obj.style.transform = `translateX(${tx}px) scale(${s}) rotateX(${st.rx}deg) rotateY(${st.ry}deg)`;
+      if (isVinyl) {
+        const sx = st.sleeveOut ? 340 : 0;
+        parts.sleeve.style.transform = `translate3d(${u(sx)},0,${u(st.flip ? 50 : 3)}) rotateY(${st.flip ? 180 : 0}deg)`;
+        // While they're inside, the inner sleeve and record are hidden: you can't see them anyway, and some
+        // browsers draw slivers of them through the cover. They reappear the moment they're pulled out.
+        const showWhile = (node, out, key) => {
+          clearTimeout(hideTimer[key]);
+          if (out) node.style.visibility = '';
+          else hideTimer[key] = setTimeout(() => { node.style.visibility = 'hidden'; }, 1150);
+        };
+        showWhile(parts.sleeve, st.sleeveOut, 'sleeve');
+        showWhile(parts.disc, st.discOut, 'disc');
+        parts.disc.style.transform = `translate3d(${u(sx + (st.discOut ? 230 : 0))},0,${u(1)})`;
+        b.sleeve.textContent = st.sleeveOut ? 'Put it back' : 'Pull out the inner sleeve';
+        b.flip.disabled = !st.sleeveOut;
+        b.flip.textContent = st.flip ? 'Turn it back' : 'Turn the sleeve over';
+        b.disc.textContent = st.discOut ? 'Slide the record back' : 'Take the record out';
+      } else {
+        parts.lid.style.transform = `translateZ(${u(2)}) rotateY(${st.open ? -165 : 0}deg)`;
+        parts.disc.style.transform = st.discOut ? `translate3d(${u(340)},0,${u(70)})` : `translate3d(0,0,${u(1)})`;
+        b.open.textContent = st.open ? 'Close the case' : 'Open the case';
+        b.disc.textContent = st.discOut ? 'Put the disc back' : 'Take the disc out';
+      }
+      discFace.classList.toggle('spinning', st.spin && st.discOut);
+      b.spin.disabled = !st.discOut;
+      b.spin.textContent = st.spin ? 'Stop' : 'Spin';
+      const what = isVinyl ? 'record' : 'disc';
+      $('#hint').textContent =
+        st.discOut ? (st.spin ? 'Spinning.' : discs.length ? `The ${what}${discs.length > 1 ? `, side ${st.disc + 1} of ${discs.length}` : ''}.` : `No scan of the ${what} yet, so it's drawn with the cover art.`)
+        : st.flip ? (notes[1] ? 'The other side of the inner sleeve.' : 'The other side of the inner sleeve: no scan of it yet.')
+        : st.sleeveOut ? (notes[0] ? 'The inner sleeve.' : 'The inner sleeve: no scan of it yet.')
+        : st.open ? (notes.length ? 'Open. The booklet is in the lid and the disc is on the tray.' : 'Open. The disc sits on the tray.')
+        : st.side ? `The back${back ? '' : ': no scan of it yet'}. Drag to tilt it.`
+        : `The front. Drag to tilt it, or use the buttons to ${isVinyl ? 'take things out' : 'open it'}.`;
+    }
+
+    // Drag to tilt and turn
+    let d = null;
+    scene.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, rx: st.rx, ry: st.ry }; scene.setPointerCapture(e.pointerId); st.drag = true; });
+    scene.addEventListener('pointermove', e => {
+      if (!d) return;
+      st.ry = d.ry + (e.clientX - d.x) * 0.45;
+      st.rx = Math.max(-45, Math.min(45, d.rx - (e.clientY - d.y) * 0.3));
+      st.side = (((Math.round((st.ry + 18) / 180) % 2) + 2) % 2);
       apply();
     });
-    const end = () => {
-      if (!start) return;
-      sleeve.classList.remove('dragging');
-      if (!start.moved) flip();
-      else { ry = Math.round(ry / 180) * 180; rx = 0; apply(); updateHint(); }
-      start = null;
-    };
-    wrap.addEventListener('pointerup', end);
-    wrap.addEventListener('pointercancel', end);
-    wrap.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); }
-    });
+    const end = () => { if (!d) return; d = null; st.drag = false; apply(); };
+    scene.addEventListener('pointerup', end);
+    scene.addEventListener('pointercancel', end);
 
-    const zoom = h('button', { class: 'btn', onclick: () => openLightbox(album, showingBack() ? back : front) }, 'Zoom in');
-    const flipBtn = h('button', { class: 'btn', onclick: flip }, 'Turn over');
-    stage.append(h('div', { class: 'sleeve-col' }, wrap, h('div', { class: 'stage-controls' }, flipBtn, zoom)));
-    apply(); updateHint();
+    stage.append(el('o-wrap', '', scene, h('div', { class: 'pager', style: 'margin:0' },
+      ...(isVinyl ? [b.sleeve, b.flip, b.disc] : [b.open, b.disc]), b.spin, b.side, b.turn, b.read, b.zoom)));
+    apply();
+
+    // Spin while Spotify plays this album
+    stage._setSpin = on => {
+      if (on && !st.discOut) { st.discOut = true; if (isVinyl) st.sleeveOut = true; else st.open = true; face0(); }
+      st.spin = on && st.discOut;
+      apply();
+    };
+    const playingThis = () => !!(np && np.playing && np.recordId === album.id);
+    if (opts.discOut || playingThis()) {
+      setTimeout(() => {
+        if (current !== album || mode !== 'sleeve') return;
+        st.discOut = true; if (isVinyl) st.sleeveOut = true; else st.open = true;
+        face0(); st.spin = playingThis(); apply();
+      }, 450);
+    }
   }
 
   /* Liner notes: a booklet you page through */
@@ -294,66 +414,6 @@
     }
   }
 
-  /* Record: slide the disc out of the jacket and spin it */
-  function renderRecord(stage, album) {
-    const front = byType(album, 'front')[0];
-    const discs = byType(album, 'disc');
-    const isVinyl = album.format === 'vinyl';
-    let side = 0;
-    const disc = h('div', { class: 'disc' + (isVinyl ? '' : ' cd') });
-    const drawDisc = () => {
-      disc.replaceChildren();
-      const real = discs[side];
-      disc.classList.toggle('real', !!real);
-      if (real) {
-        disc.append(h('div', { class: 'spin' }, h('img', { src: srcOf(real), alt: `Disc ${side + 1}`, draggable: 'false' })));
-      } else {
-        disc.append(h('div', { class: 'spin' },
-          h('div', { class: isVinyl ? 'vinyl' : 'cdface' }),
-          h('div', { class: 'label' }, front ? h('img', { src: srcOf(front), alt: '', draggable: 'false' }) : null)));
-      }
-      disc.append(h('div', { class: 'hole' }));
-    };
-    drawDisc();
-    const rs = h('div', { class: 'record-stage' },
-      h('div', { class: 'disc-holder' }, disc),
-      h('div', { class: 'jacket' }, front ? h('img', { src: srcOf(front), alt: `Front cover of ${album.title}` }) : missing('No cover', '')));
-
-    const outBtn = h('button', { class: 'btn primary', onclick: () => {
-      rs.classList.toggle('out');
-      const out = rs.classList.contains('out');
-      outBtn.textContent = out ? 'Put it back' : `Take the ${isVinyl ? 'record' : 'disc'} out`;
-      if (!out) { disc.classList.remove('spinning'); spinBtn.textContent = 'Spin'; }
-      spinBtn.disabled = !out;
-    } }, `Take the ${isVinyl ? 'record' : 'disc'} out`);
-    const spinBtn = h('button', { class: 'btn', disabled: true, onclick: () => {
-      disc.classList.toggle('spinning');
-      spinBtn.textContent = disc.classList.contains('spinning') ? 'Stop' : 'Spin';
-    } }, 'Spin');
-    const sideBtn = discs.length > 1 ? h('button', { class: 'btn ghost', onclick: () => {
-      side = (side + 1) % discs.length; drawDisc(); setHint();
-    } }, 'Next side') : null;
-    const zoomBtn = discs.length ? h('button', { class: 'btn ghost', onclick: () => openLightbox(album, discs[side]) }, 'Zoom in') : null;
-
-    const setHint = () => {
-      $('#hint').textContent = discs.length
-        ? `Scan ${side + 1} of ${discs.length} of the ${isVinyl ? 'record' : 'disc'}`
-        : `No scan of the ${isVinyl ? 'record label' : 'disc'} yet, so this one is drawn with the cover art`;
-    };
-    stage.append(h('div', { style: 'display:grid;gap:28px;justify-items:center' },
-      rs, h('div', { class: 'pager', style: 'margin:0' }, outBtn, spinBtn, sideBtn, zoomBtn)));
-    setHint();
-    stage._setSpin = on => {
-      if (on && !rs.classList.contains('out')) outBtn.click();
-      if (on !== disc.classList.contains('spinning') && rs.classList.contains('out')) spinBtn.click();
-    };
-    setTimeout(() => {
-      if (current !== album || mode !== 'record') return;
-      if (!rs.classList.contains('out')) outBtn.click();
-      if (np && np.playing && np.recordId === album.id) stage._setSpin(true);
-    }, 500);
-  }
-
   /* Every scan in a grid */
   function renderAll(stage, album) {
     const grid = h('div', { class: 'grid-scans' });
@@ -413,7 +473,22 @@
     if (e.key === 'Escape') closeLb();
     if (e.key === 'ArrowRight') lbStep(1);
     if (e.key === 'ArrowLeft') lbStep(-1);
+    if (e.key === '+' || e.key === '=') lb.zoom(1.5);
+    if (e.key === '-' || e.key === '_') lb.zoom(1 / 1.5);
+    if (e.key === 'f' || e.key === 'F') fitWidth();
   });
+  // Fill the screen with the page's width and start at its top, for reading a booklet page
+  function fitWidth() {
+    const cv = $('#lbCanvas').getBoundingClientRect(), im = $('#lbImg');
+    if (!im.offsetWidth) return;
+    lb.s = Math.max(1, (cv.width * 0.98) / im.offsetWidth);
+    lb.x = 0;
+    lb.y = Math.max(0, (im.offsetHeight * lb.s - cv.height) / 2 + 8);
+    applyLb();
+  }
+  $('#lbFit').onclick = fitWidth;
+  $('#lbIn').onclick = () => lb.zoom(1.5);
+  $('#lbOut').onclick = () => lb.zoom(1 / 1.5);
   (() => {
     const cv = $('#lbCanvas');
     const pts = new Map();
@@ -427,6 +502,7 @@
       if (ns === 1) { lb.x = 0; lb.y = 0; }
       applyLb();
     };
+    lb.zoom = f => { const r = cv.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); };
     cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
     cv.addEventListener('dblclick', e => { if (lb.s > 1) { lb.s = 1; lb.x = lb.y = 0; applyLb(); } else zoomAt(2.5, e.clientX, e.clientY); });
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); last = null; });
@@ -571,7 +647,8 @@
       let placed = false;
       if (types.includes('Front') && !haveFront) { out.push({ ...base, type: 'front' }); haveFront = placed = true; }
       if (types.includes('Back') && !haveBack) { out.push({ ...base, type: 'back' }); haveBack = placed = true; }
-      if (types.some(x => ['Booklet', 'Liner', 'Tray', 'Track', 'Poster'].includes(x))) { out.push({ ...base, type: 'notes' }); placed = true; }
+      if (types.some(x => ['Booklet', 'Liner', 'Track', 'Poster'].includes(x))) { out.push({ ...base, type: 'notes' }); placed = true; }
+      if (types.includes('Tray')) { out.push({ ...base, type: 'tray' }); placed = true; }
       if (types.includes('Medium')) { out.push({ ...base, type: 'disc' }); placed = true; }
       if (!placed) out.push({ ...base, type: 'other' });
     }
@@ -625,6 +702,7 @@
       for (const side of ['front', 'back']) {
         if (info[side]) out.push({ type: side, src: `${CAA}${rel.id}/${side}-1200`, full: `${CAA}${rel.id}/${side}`, thumb: `${CAA}${rel.id}/${side}-250`, comment: '' });
       }
+      out.partial = info.count > out.length;   // there are more scans, but which ones are liner notes is unknown
       return out;
     }
   }
@@ -684,9 +762,10 @@
       row._score = -1;
       row._rel = rel;
       row._fill = mapped => {
+        row._partial = !!mapped.partial;
         const c = t => mapped.filter(m => m.type === t).length;
         const nNotes = c('notes');
-        row._score = mapped.length ? (c('back') ? 3 : 0) + nNotes * 2 + (c('disc') ? 1 : 0) + (c('front') ? 1 : 0) : -1;
+        row._score = mapped.length ? richness(mapped) : -1;
         info.replaceChildren(mapped.length
           ? badges({ images: mapped })
           : document.createTextNode('No scans for this pressing'));
@@ -701,7 +780,7 @@
             const own = replacing.images.filter(i => i.blob);   // keep anything uploaded by hand
             const updated = {
               ...replacing, images: [...mapped, ...own], mbid: rel.id, format: formatOf(rel),
-              source: 'Cover Art Archive · edition chosen by hand', edited: true, editionsChecked: 2,
+              source: 'Cover Art Archive · edition chosen by hand', edited: true, editionsChecked: 3,
             };
             await store.put(updated);
             dlg.close();
@@ -724,7 +803,6 @@
     box.append(...rows);
 
     const resort = () => {
-      if (!$('#onlyNotes').checked) return;
       [...rows].sort((a, b) => b._score - a._score).forEach(r => box.append(r));
     };
     let done = 0, next = 0;
@@ -741,14 +819,17 @@
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
     if (my !== searchId) return;
-    const rich = rows.filter(r => r._score >= 3).length;
-    status.textContent = rich
-      ? `${plural(rows.length, 'pressing')} checked. ${rich} ${rich === 1 ? 'has' : 'have'} a back cover or liner notes.`
+    const withNotes = rows.filter(r => r._score >= 50).length, rich = rows.filter(r => r._score >= 10).length;
+    status.textContent = withNotes
+      ? `${plural(rows.length, 'pressing')} checked. ${withNotes} ${withNotes === 1 ? 'has' : 'have'} liner notes, shown first.`
+      : rows.some(r => r._partial)
+      ? `${plural(rows.length, 'pressing')} checked. ${rich} ${rich === 1 ? 'has' : 'have'} a back cover. The archive didn't send the full list of scans, so any liner notes can't be shown right now. Try again in a moment.`
+      : rich
+      ? `${plural(rows.length, 'pressing')} checked. ${rich} ${rich === 1 ? 'has' : 'have'} a back cover, but none has liner notes scanned yet.`
       : `${plural(rows.length, 'pressing')} checked. None have a back cover or liner notes yet, so try another title spelling or upload your own scans.`;
   }
   $('#searchBtn').onclick = () => search();
   [$('#qAlbum'), $('#qArtist')].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }));
-  $('#onlyNotes').onchange = () => { if ($('#onlyNotes').checked) [...$$('.result')].sort((a, b) => b._score - a._score).forEach(r => $('#results').append(r)); };
 
   /* ---------- Spotify: open whatever album is playing ---------- */
   // Liner Notes' own Spotify app. A Client ID is public by design (PKCE sign-in has no secret).
@@ -820,12 +901,13 @@
     };
   })();
 
-  const richness = mapped => {
+  // How good an edition's scans are. Liner notes (a booklet or inner sleeve) come first, then a back cover.
+  function richness(mapped) {
     const c = t => mapped.filter(m => m.type === t).length;
-    return (c('back') ? 3 : 0) + c('notes') * 2 + (c('disc') ? 1 : 0) + (c('front') ? 1 : 0);
-  };
+    return (c('notes') ? 50 : 0) + (c('back') ? 10 : 0) + Math.min(c('notes'), 20) + (c('disc') ? 2 : 0) + (c('tray') ? 1 : 0) + (c('front') ? 1 : 0);
+  }
+  function hasNotes(mapped) { return mapped.some(m => m.type === 'notes'); }
 
-  const hasNotesOrBack = rec => rec.images.some(i => i.type === 'back' || i.type === 'notes');
   async function checkRelease(rel) {
     const mapped = await scansFor(rel);
     return { rel, mapped, s: mapped.length ? richness(mapped) : -1 };
@@ -835,13 +917,13 @@
     const rels = (await editionsOf(rgid))
       .filter(r => !skip.has(r.id) && caaCount(r) !== 0)
       .sort((a, b) => ((b['cover-art-archive'] || {}).back - (a['cover-art-archive'] || {}).back) || (caaCount(b) - caaCount(a)))
-      .slice(0, 8);
+      .slice(0, 12);
     let best = null;
     for (let i = 0; i < rels.length; i += 3) {
       for (const c of await Promise.all(rels.slice(i, i + 3).map(checkRelease))) {
         if (c.s >= 0 && (!best || c.s > best.s)) best = c;
       }
-      if (best && best.s >= 5) break;   // a back cover and liner notes: good enough
+      if (best && best.s >= 60) break;   // liner notes and a back cover: good enough
     }
     return best;
   }
@@ -850,7 +932,7 @@
   async function recordForSpotify(spAlbum) {
     const existing = (await store.all()).find(a => a.spotifyAlbumId === spAlbum.id);
     // Records saved before other editions were checked get one more look, unless their scans were edited by hand
-    if (existing && ((existing.editionsChecked || 0) >= 2 || existing.edited || hasNotesOrBack(existing))) return existing;
+    if (existing && ((existing.editionsChecked || 0) >= 3 || existing.edited || hasNotes(existing.images))) return existing;
     const artist = (spAlbum.artists || []).map(a => a.name).join(', ');
     let upc = null;
     try { const full = await SP.api('/albums/' + spAlbum.id); upc = full && full.external_ids && full.external_ids.upc; } catch { /* fall back to a name search */ }
@@ -873,7 +955,7 @@
 
     // No back cover or notes on this edition? Another edition of the same album may have them.
     const rgid = releases.map(r => r['release-group'] && r['release-group'].id).find(Boolean);
-    if ((!best || best.s < 3) && rgid) {
+    if ((!best || !hasNotes(best.mapped)) && rgid) {
       const other = await richestEdition(rgid, new Set(checked.map(c => c.rel.id)));
       if (other && (!best || other.s > best.s)) { best = other; how = 'scans from another edition'; }
     }
@@ -886,7 +968,7 @@
       title: spAlbum.name, artist, year: (spAlbum.release_date || '').slice(0, 4),
       format: best ? formatOf(best.rel) : 'cd',
       source: best ? `Cover Art Archive · ${how}` : 'Spotify',
-      added: existing ? existing.added : Date.now(), images, editionsChecked: 2,
+      added: existing ? existing.added : Date.now(), images, editionsChecked: 3,
     };
     await store.put(rec);
     return rec;

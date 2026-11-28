@@ -43,9 +43,8 @@
     </div>
 
     <nav class="modes" role="tablist" aria-label="What to look at">
-      <button role="tab" data-mode="sleeve" aria-selected="true">Sleeve</button>
+      <button role="tab" data-mode="sleeve" aria-selected="true">Case & disc</button>
       <button role="tab" data-mode="notes">Liner notes</button>
-      <button role="tab" data-mode="record">Record</button>
       <button role="tab" data-mode="all">All scans</button>
     </nav>
 
@@ -73,7 +72,6 @@
           <input id="qArtist" placeholder="Artist (optional)" autocomplete="off">
           <button type="button" class="btn primary" id="searchBtn">Search</button>
         </div>
-        <label class="check"><input type="checkbox" id="onlyNotes" checked> Show pressings with a back cover or liner notes first</label>
         <div id="results" class="results"></div>
       </div>
 
@@ -142,6 +140,9 @@
     <div class="lb-bar">
       <span id="lbCaption"></span>
       <span class="lb-tools">
+        <button class="lb-fit" id="lbFit" title="Fill the screen with the page's width (F)">Fit width</button>
+        <button class="icon-btn" id="lbOut" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <button class="icon-btn" id="lbIn" aria-label="Zoom in" title="Zoom in (+)">+</button>
         <button class="icon-btn" id="lbPrev" aria-label="Previous scan">‹</button>
         <button class="icon-btn" id="lbNext" aria-label="Next scan">›</button>
         <a class="icon-btn" id="lbOpen" target="_blank" rel="noopener" aria-label="Open the full-size image">⤢</a>
@@ -149,7 +150,7 @@
       </span>
     </div>
     <div class="lb-canvas" id="lbCanvas"><img id="lbImg" alt=""></div>
-    <p class="lb-hint">Scroll or pinch to zoom · drag to move · double-click to reset</p>
+    <p class="lb-hint">Pinch, scroll or use + and − to zoom · drag to move · Fit width to read a page top to bottom</p>
   </div>
 
   <script src="demo.js"></script>

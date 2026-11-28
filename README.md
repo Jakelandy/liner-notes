@@ -4,14 +4,16 @@
 
 A record shelf where each album is the whole object, not just a cover thumbnail:
 
-- **Sleeve**: a 3D jacket. Click to turn it over to the back cover, or drag to tilt it.
-- **Liner notes**: the booklet or insert, opened like a book with pages that turn (one page at a time on phones, or when scans are full spreads).
-- **Record**: slide the vinyl or CD out of the jacket and spin it. It shows the real label or disc scan when there is one.
-- **All scans**: every image, with a zoomable full-resolution viewer (scroll, pinch, drag).
+- **Case & disc** (CDs and tapes): a 3D jewel case. Drag to tilt it, turn it over for the back inlay and spines, open the clear lid with the booklet inside, and lift the disc off the tray and spin it.
+- **Sleeve & record** (vinyl): pull the inner sleeve out and turn it over (it's printed with the liner notes when there are scans of them), slide the record out and spin it, or turn the sleeve over for the back.
+- **Liner notes**: the booklet, lying open, with pages that turn (one page at a time on phones, or when scans are full spreads).
+- **All scans**: every image, in a full-resolution viewer with zoom buttons and **Fit width** for reading a page top to bottom.
+
+Missing scans are drawn: a disc with the cover as its label, a plain paper inner sleeve.
 
 ## Where the scans come from
 
-- **Find scans online** searches [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org). Collectors there upload scans of their copies tagged *Front*, *Back*, *Booklet*, *Medium* (the disc) and so on, and each pressing has its own set. The search checks every pressing and lists the ones with a back cover or liner notes first.
+- **Find scans online** searches [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org). Collectors there upload scans of their copies tagged *Front*, *Back*, *Booklet*, *Medium* (the disc) and so on, and each pressing has its own set. The search looks at every edition of the album and lists the ones with liner notes first, then the ones with a back cover.
 - **Upload my own scans** takes photos or scans of records you own: front, back, notes pages in order, and the disc.
 
 Your shelf is saved in your browser (IndexedDB). A sample record, *Night Ferry* by The Paper Lanterns (made up, with original artwork), is added on first run.
@@ -20,7 +22,7 @@ Your shelf is saved in your browser (IndexedDB). A sample record, *Night Ferry* 
 
 Connect Spotify and the shelf opens whatever album you're playing, on any device, and follows you from album to album. The record view spins while the music plays and stops when you pause.
 
-Each album is matched to its exact release by barcode (Spotify's UPC, looked up on MusicBrainz), so you get that release's own back cover and booklet. When the barcode isn't on MusicBrainz, it falls back to searching by title and artist. When nobody has scanned the release, you get Spotify's cover until you add scans. Albums are saved to your shelf the first time they play.
+Each album is matched by barcode (Spotify's UPC, looked up on MusicBrainz), falling back to title and artist. When that edition has no liner notes scanned, which is common for the digital editions Spotify streams, the app looks through the album's other editions for one that does, then for one with a back cover. When nobody has scanned any edition, you get Spotify's cover until you add scans. **Other editions** on an album's page lets you pick a different edition yourself. Albums are saved to your shelf the first time they play.
 
 On the live site, tap **Spotify** in the top bar and approve. The app's Spotify Client ID is built in (it's public by design), and its Redirect URIs are `https://jakelandy.github.io/liner-notes/` and `http://127.0.0.1:8000/`. While the Spotify app is in development mode, only accounts added to it in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) (under **User Management**) can sign in.
 
