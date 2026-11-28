@@ -6,7 +6,7 @@ A record shelf where each album is the whole object, not just a cover thumbnail:
 
 - **Case & disc** (CDs and tapes): a 3D jewel case. Drag to tilt it, turn it over for the back inlay and spines, open the clear lid with the booklet inside, and lift the disc off the tray and spin it.
 - **Sleeve & record** (vinyl): pull the inner sleeve out and turn it over (it's printed with the liner notes when there are scans of them), slide the record out and spin it, or turn the sleeve over for the back.
-- **Liner notes**: the booklet, lying open, with pages that turn (one page at a time on phones, or when scans are full spreads).
+- **Liner notes**: take a CD's booklet out of the lid, or pull out a record's inner sleeve, then tap it to pick it up. It fills the screen: swipe or tap the edges to turn pages (two at a time on wide screens, one at a time on phones), pinch or double-tap to zoom, swipe down to put it back.
 - **All scans**: every image, in a full-resolution viewer with zoom buttons and **Fit width** for reading a page top to bottom.
 
 Missing scans are drawn: a disc with the cover as its label, a plain paper inner sleeve.

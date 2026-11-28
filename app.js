@@ -123,8 +123,6 @@
       album.spotifyAlbumId && h('a', { href: `https://open.spotify.com/album/${album.spotifyAlbumId}`, target: '_blank', rel: 'noopener' }, 'Open in Spotify'),
     ].filter(Boolean));
     document.title = `${album.title} · Liner Notes`;
-    const n = byType(album, 'notes').length;
-    $('[data-mode="notes"]').innerHTML = `Liner notes<span class="n">${n || ''}</span>`;
     $('[data-mode="all"]').innerHTML = `All scans<span class="n">${album.images.length}</span>`;
     $('[data-mode="sleeve"]').textContent = album.format === 'vinyl' ? 'Sleeve & record' : 'Case & disc';
     setMode(m);
@@ -137,15 +135,16 @@
 
   function setMode(m) {
     const discOut = m === 'record';   // old links to the record view open the object with the disc out
-    mode = ['sleeve', 'notes', 'all'].includes(m) ? m : 'sleeve';
+    const read = m === 'notes';       // and links to the liner notes open them in the reader
+    mode = m === 'all' ? 'all' : 'sleeve';
     $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === mode));
     const stage = $('#stage');
     stage.replaceChildren();
     stage._keys = null;
     stage._setSpin = null;
     $('#hint').textContent = '';
-    if (mode === 'sleeve') renderObject(stage, current, { discOut });
-    else ({ notes: renderNotes, all: renderAll })[mode](stage, current);
+    if (mode === 'sleeve') renderObject(stage, current, { discOut, read });
+    else renderAll(stage, current);
   }
 
   const missing = (title, text) => h('div', { class: 'missing' }, h('div', {}, h('b', {}, title), text));
@@ -164,7 +163,7 @@
     const k = Math.min(isVinyl ? 1.15 : 1.05, (width - 32) / W * (window.innerWidth < 640 ? 0.8 : 0.42),
       Math.max(0.6, (window.innerHeight - 400) / (H + 40)));   // leave room for the buttons below
     const u = n => `${(n * k).toFixed(2)}px`;
-    const st = { rx: -12, ry: -18, side: 0, open: false, discOut: false, sleeveOut: false, flip: false, spin: false, disc: 0, drag: false };
+    const st = { rx: -12, ry: -18, side: 0, open: false, discOut: false, sleeveOut: false, bookletOut: false, flip: false, spin: false, disc: 0, drag: false };
 
     const el = (cls, css, ...kids) => { const d = h('div', { class: cls }, ...kids); d.style.cssText = css; return d; };
     const img = (im, css = '') => { const i = h('img', { src: srcOf(im), alt: '', draggable: 'false' }); i.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;' + css; return i; };
@@ -216,6 +215,11 @@
         face('o-lidface', W, H, 0, 0, [front ? el('o-cover-in', `left:${u(22)}`, img(front)) : null, el('o-hinge', `width:${u(22)}`), el('o-plastic', '')], `transform:translateZ(${u(2)})`),
         face('o-lidface', W, H, 0, 0, [booklet ? el('o-cover-in', `left:0;right:${u(22)}`, img(booklet)) : null, el('o-hinge r', `width:${u(22)}`), el('o-plastic', '')], `transform:translateZ(${u(-2)}) rotateY(180deg)`));
       obj.append(parts.disc, parts.lid);
+      if (notes.length) {
+        // The booklet, closed, with a few pages' thickness. It rests in the lid until taken out.
+        parts.booklet = el('o-booklet', `width:${u(330)};height:${u(330)};left:0;top:${u(11)}`, img(notes[0], 'object-fit:contain;background:var(--paper)'), el('o-sheen', ''));
+        obj.append(parts.booklet);
+      }
     }
 
     // Controls
@@ -227,12 +231,23 @@
       b.disc = btn('Take the record out', () => { st.discOut = !st.discOut; st.sleeveOut = true; st.flip = false; if (!st.discOut) st.spin = false; face0(); apply(); });
     } else {
       b.open = btn('Open the case', () => { st.open = !st.open; if (!st.open) { st.discOut = false; st.spin = false; } face0(); apply(); }, 'btn primary');
-      b.disc = btn('Take the disc out', () => { st.discOut = !st.discOut; st.open = true; if (!st.discOut) st.spin = false; face0(); apply(); });
+      b.disc = btn('Take the disc out', () => { st.discOut = !st.discOut; st.open = true; st.bookletOut = false; if (!st.discOut) st.spin = false; face0(); apply(); });
     }
     b.spin = btn('Spin', () => { st.spin = !st.spin; apply(); });
     b.side = discs.length > 1 ? btn('Next side', () => { st.disc = (st.disc + 1) % discs.length; drawDisc(); apply(); }, 'btn ghost') : null;
-    b.turn = btn('Turn over', () => { st.side = 1 - st.side; st.open = false; st.discOut = false; st.sleeveOut = false; st.flip = false; st.spin = false; st.ry = -18 + 180 * st.side; st.rx = -12; apply(); });
-    b.read = notes.length ? btn(`Read the liner notes (${notes.length})`, () => { location.hash = `#/album/${encodeURIComponent(album.id)}/notes`; }, 'btn ghost') : null;
+    b.turn = btn('Turn over', () => { st.side = 1 - st.side; st.open = false; st.discOut = false; st.sleeveOut = false; st.bookletOut = false; st.flip = false; st.spin = false; st.ry = -18 + 180 * st.side; st.rx = -12; apply(); });
+    if (!isVinyl && notes.length) {
+      b.booklet = btn('Take the booklet out', () => { st.bookletOut = !st.bookletOut; if (st.bookletOut) { st.discOut = false; st.spin = false; } face0(); apply(); });
+    }
+    const read = () => {
+      if (!notes.length) return;
+      if (isVinyl) {
+        if (!st.sleeveOut) { st.sleeveOut = true; st.discOut = false; face0(); apply(); setTimeout(() => openReader(album, notes, parts.sleeve, 0), 900); }
+        else openReader(album, notes, parts.sleeve, st.flip ? 1 : 0);
+      } else if (!st.bookletOut) { st.bookletOut = true; st.discOut = false; face0(); apply(); setTimeout(() => openReader(album, notes, parts.booklet, 0), 950); }
+      else openReader(album, notes, parts.booklet, 0);
+    };
+    b.read = notes.length ? btn(isVinyl ? 'Read the liner notes' : 'Read it', read, 'btn ghost') : null;
     b.zoom = btn('Zoom in', () => openLightbox(album, st.discOut ? (discs[st.disc] || front) : st.flip ? (notes[1] || notes[0]) : st.sleeveOut ? (notes[0] || front) : st.side ? back : front), 'btn ghost');
     const face0 = () => { if (st.side) { st.side = 0; } st.ry = -6; st.rx = -10; };
 
@@ -245,6 +260,7 @@
       } else {
         if (st.open) min = -W;
         if (st.discOut) max = Math.max(max, 40 + 340 + 320);
+        if (st.bookletOut) max = Math.max(max, W + 40 + 330);
       }
       const s = Math.min(1, (width - 24) / ((max - min) * k));
       const tx = s * (W / 2 - (min + max) / 2) * k * Math.cos(st.ry * Math.PI / 180);
@@ -270,6 +286,13 @@
       } else {
         parts.lid.style.transform = `translateZ(${u(2)}) rotateY(${st.open ? -165 : 0}deg)`;
         parts.disc.style.transform = st.discOut ? `translate3d(${u(340)},0,${u(70)})` : `translate3d(0,0,${u(1)})`;
+        if (parts.booklet) {
+          parts.booklet.style.transform = st.bookletOut ? `translate3d(${u(W + 40)},0,${u(14)})` : `translate3d(${u(36)},0,${u(5)})`;
+          parts.booklet.classList.toggle('out', st.bookletOut);
+          parts.lid.classList.toggle('empty', st.bookletOut);   // the lid is clear plastic once the booklet is out
+          b.booklet.textContent = st.bookletOut ? 'Put the booklet back' : 'Take the booklet out';
+          b.read.hidden = !st.bookletOut;
+        }
         b.open.textContent = st.open ? 'Close the case' : 'Open the case';
         b.disc.textContent = st.discOut ? 'Put the disc back' : 'Take the disc out';
       }
@@ -279,8 +302,9 @@
       const what = isVinyl ? 'record' : 'disc';
       $('#hint').textContent =
         st.discOut ? (st.spin ? 'Spinning.' : discs.length ? `The ${what}${discs.length > 1 ? `, side ${st.disc + 1} of ${discs.length}` : ''}.` : `No scan of the ${what} yet, so it's drawn with the cover art.`)
-        : st.flip ? (notes[1] ? 'The other side of the inner sleeve.' : 'The other side of the inner sleeve: no scan of it yet.')
-        : st.sleeveOut ? (notes[0] ? 'The inner sleeve.' : 'The inner sleeve: no scan of it yet.')
+        : st.bookletOut ? 'The booklet. Tap it to pick it up and read it.'
+        : st.flip ? (notes[1] ? 'The other side of the inner sleeve. Tap it to read it.' : 'The other side of the inner sleeve: no scan of it yet.')
+        : st.sleeveOut ? (notes[0] ? 'The inner sleeve. Tap it to pick it up and read it.' : 'The inner sleeve: no scan of it yet.')
         : st.open ? (notes.length ? 'Open. The booklet is in the lid and the disc is on the tray.' : 'Open. The disc sits on the tray.')
         : st.side ? `The back${back ? '' : ': no scan of it yet'}. Drag to tilt it.`
         : `The front. Drag to tilt it, or use the buttons to ${isVinyl ? 'take things out' : 'open it'}.`;
@@ -288,21 +312,31 @@
 
     // Drag to tilt and turn
     let d = null;
-    scene.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, rx: st.rx, ry: st.ry }; scene.setPointerCapture(e.pointerId); st.drag = true; });
+    scene.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, rx: st.rx, ry: st.ry, target: e.target, moved: false }; scene.setPointerCapture(e.pointerId); st.drag = true; });
     scene.addEventListener('pointermove', e => {
       if (!d) return;
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 6) d.moved = true;
+      if (!d.moved) return;
       st.ry = d.ry + (e.clientX - d.x) * 0.45;
       st.rx = Math.max(-45, Math.min(45, d.rx - (e.clientY - d.y) * 0.3));
       st.side = (((Math.round((st.ry + 18) / 180) % 2) + 2) % 2);
       apply();
     });
-    const end = () => { if (!d) return; d = null; st.drag = false; apply(); };
+    const end = () => {
+      if (!d) return;
+      const tapped = !d.moved && d.target;
+      d = null; st.drag = false; apply();
+      if (!tapped || !notes.length) return;
+      if (parts.booklet && st.bookletOut && tapped.closest('.o-booklet')) openReader(album, notes, parts.booklet, 0);
+      else if (isVinyl && st.sleeveOut && tapped.closest('.o-sleeve')) openReader(album, notes, parts.sleeve, st.flip ? 1 : 0);
+    };
     scene.addEventListener('pointerup', end);
     scene.addEventListener('pointercancel', end);
 
     stage.append(el('o-wrap', '', scene, h('div', { class: 'pager', style: 'margin:0' },
-      ...(isVinyl ? [b.sleeve, b.flip, b.disc] : [b.open, b.disc]), b.spin, b.side, b.turn, b.read, b.zoom)));
+      ...(isVinyl ? [b.sleeve, b.flip, b.disc] : [b.open, b.booklet, b.disc]), b.spin, b.side, b.turn, b.read, b.zoom)));
     apply();
+    if (opts.read && notes.length) setTimeout(() => { if (current === album && mode === 'sleeve') read(); }, 400);
 
     // Spin while Spotify plays this album
     stage._setSpin = on => {
@@ -320,103 +354,175 @@
     }
   }
 
-  /* Liner notes: a booklet you page through */
-  function renderNotes(stage, album) {
-    const pages = byType(album, 'notes');
-    if (!pages.length) {
-      stage.append(h('div', { style: 'width:min(480px,90vw);aspect-ratio:1' },
-        missing('No liner notes yet', 'Try Other editions for one whose booklet has been scanned, or add your own pages with Edit scans.')));
-      return;
-    }
-    // Wide scans are usually full spreads, so show those one at a time.
+  /* Reading the liner notes: the booklet (or inner sleeve) is lifted up from where it lies and fills the
+     screen. Swipe or tap the edges to turn pages, pinch or double-tap to zoom, tap outside to put it down. */
+  function openReader(album, pages, fromEl, start = 0) {
+    if (!pages.length || $('.reader')) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
     const probe = new Image();
-    probe.onload = () => build(probe.naturalHeight / probe.naturalWidth || 1);
-    probe.onerror = () => build(1);
     probe.src = srcOf(pages[0]);
+    const ratio = probe.naturalWidth ? probe.naturalHeight / probe.naturalWidth : 1;
+    // Two pages side by side on wide screens, one at a time on phones, and one at a time for scans of whole spreads
+    const spread = vw >= 760 && ratio >= 0.8 && pages.length > 1;
+    const r = Math.max(0.6, Math.min(1.6, ratio));
+    const P = Math.floor(Math.min(spread ? (vw - 64) / 2 : vw - 32, (vh - 96) / r, spread ? 620 : 760));
+    const PH = Math.round(P * r);
 
-    function build(ratio) {
-      if (mode !== 'notes' || current !== album) return;
-      let layout = ratio < 0.8 || pages.length === 1 || window.innerWidth < 640 ? 'single' : 'book';
-      const holder = h('div', { class: 'book-wrap' });
-      const toggle = h('button', { class: 'btn ghost', onclick: () => { layout = layout === 'book' ? 'single' : 'book'; draw(); } });
-      const prev = h('button', { class: 'btn', 'aria-label': 'Previous page', onclick: () => step(-1) }, '‹ Prev');
-      const next = h('button', { class: 'btn', 'aria-label': 'Next page', onclick: () => step(1) }, 'Next ›');
-      const zoomBtn = h('button', { class: 'btn ghost', onclick: () => openLightbox(album, pages[visiblePage()]) }, 'Zoom in');
-      const pager = h('div', { class: 'pager' }, prev, next, zoomBtn, toggle);
-      stage.append(h('div', { style: 'width:100%' }, holder, pager));
+    // Leaves: in a spread each leaf carries two pages (front and back); one at a time, one page per leaf
+    const per = spread ? 2 : 1;
+    const L = Math.ceil(pages.length / per);
+    let turned = spread ? (start === 0 ? 0 : Math.min(L, Math.floor((start + 1) / 2))) : Math.min(start, L - 1);
 
-      let turned = 0;    // book: leaves turned
-      let idx = 0;       // single: page index
-      const leaves = Math.ceil(pages.length / 2);
-      let leafEls = [];
-
-      const visiblePage = () => layout === 'single' ? idx : Math.min(pages.length - 1, Math.max(0, turned * 2 - (turned === leaves ? 1 : 0)));
-
-      function draw() {
-        holder.replaceChildren();
-        toggle.textContent = layout === 'book' ? 'One page at a time' : 'Open as a booklet';
-        toggle.hidden = pages.length === 1;
-        if (layout === 'single') {
-          idx = Math.min(idx, pages.length - 1);
-          holder.append(h('img', { class: 'single-page', src: srcOf(pages[idx]), alt: `Liner notes page ${idx + 1}`, onclick: () => openLightbox(album, pages[idx]) }));
-        } else {
-          const book = h('div', { class: 'book' });
-          book.style.setProperty('--ratio', Math.max(0.6, Math.min(1.6, ratio)));
-          leafEls = [];
-          for (let i = 0; i < leaves; i++) {
-            const f = pages[2 * i], b = pages[2 * i + 1];
-            const leaf = h('div', { class: 'leaf' },
-              h('div', { class: 'page f' }, h('img', { src: srcOf(f), alt: `Page ${2 * i + 1}`, draggable: 'false' })),
-              h('div', { class: 'page b' + (b ? '' : ' blank') }, b ? h('img', { src: srcOf(b), alt: `Page ${2 * i + 2}`, draggable: 'false' }) : null));
-            leaf.onclick = () => step(i < turned ? -1 : 1);
-            leafEls.push(leaf);
-            book.append(leaf);
-          }
-          holder.append(book);
-          syncBook(book);
-        }
-        status();
-      }
-
-      function syncBook(book, moving = -1) {
-        book.classList.toggle('at-start', turned === 0);
-        book.classList.toggle('at-end', turned === leaves);
-        leafEls.forEach((leaf, i) => {
-          leaf.classList.toggle('turned', i < turned);
-          leaf.style.zIndex = i === moving ? leaves + 1 : (i < turned ? i + 1 : leaves - i);
-        });
-        if (moving >= 0) setTimeout(() => syncBook(book), 650);
-      }
-
-      function step(d) {
-        if (layout === 'single') {
-          const n = idx + d;
-          if (n < 0 || n >= pages.length) return;
-          idx = n; draw();
-        } else {
-          const n = turned + d;
-          if (n < 0 || n > leaves) return;
-          const moving = d > 0 ? turned : turned - 1;
-          turned = n;
-          syncBook($('.book', holder), moving);
-          status();
-        }
-      }
-
-      function status() {
-        let text;
-        if (layout === 'single') text = `Page ${idx + 1} of ${pages.length}`;
-        else if (turned === 0) text = `Cover · ${plural(pages.length, 'page')}`;
-        else if (turned === leaves && pages.length % 2 === 0) text = `Back page · ${pages.length} of ${pages.length}`;
-        else { const l = turned * 2, r = Math.min(l + 1, pages.length); text = l === r ? `Page ${l} of ${pages.length}` : `Pages ${l}–${r} of ${pages.length}`; }
-        $('#hint').textContent = text + ' · ← → to turn pages, click a page to turn it';
-        prev.disabled = layout === 'single' ? idx === 0 : turned === 0;
-        next.disabled = layout === 'single' ? idx === pages.length - 1 : turned === leaves;
-      }
-
-      stage._keys = e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); };
-      draw();
+    const pageImg = (im, alt) => {
+      const i = h('img', { src: srcOf(im), alt, draggable: 'false' });
+      const full = fullOf(im);
+      if (full !== i.src) { const pre = new Image(); pre.onload = () => { i.src = full; }; pre.src = full; }   // sharpen once loaded
+      return i;
+    };
+    const leaves = [];
+    for (let i = 0; i < L; i++) {
+      const f = pages[i * per], bk = spread ? pages[i * per + 1] : null;
+      leaves.push(h('div', { class: 'r-leaf' + (spread ? '' : ' single') },
+        h('div', { class: 'r-page f' }, pageImg(f, `Liner notes page ${i * per + 1}`)),
+        h('div', { class: 'r-page b' + (bk ? '' : ' blank') }, bk ? pageImg(bk, `Liner notes page ${i * per + 2}`) : null)));
     }
+    const book = h('div', { class: 'r-book' }, ...leaves);
+    const holder = h('div', { class: 'r-holder' + (spread ? ' spread' : '') }, book);
+    holder.style.cssText = `width:${spread ? 2 * P : P}px;height:${PH}px`;
+    book.style.cssText = `width:${2 * P}px;height:${PH}px;left:${spread ? 0 : -P}px`;
+    leaves.forEach(l => { l.style.width = P + 'px'; l.style.left = P + 'px'; });
+    const zoomer = h('div', { class: 'r-zoom' }, holder);
+    const count = h('span', { class: 'r-count' });
+    const close = h('button', { class: 'icon-btn r-close', 'aria-label': 'Put the liner notes down' }, '✕');
+    const hint = h('p', { class: 'r-hint' }, 'Swipe or tap the edges to turn · pinch or double-tap to zoom · swipe down to put it back');
+    const reader = h('div', { class: 'reader', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Liner notes for ${album.title}` },
+      h('div', { class: 'r-bg' }), zoomer, h('div', { class: 'r-top' }, count, close), hint);
+    document.body.append(reader);
+    document.body.style.overflow = 'hidden';
+
+    const z = { s: 1, x: 0, y: 0 };
+    const applyZoom = (anim) => {
+      zoomer.style.transition = anim ? 'transform .35s cubic-bezier(.2,.7,.2,1)' : 'none';
+      zoomer.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`;
+    };
+    const sync = (moving = -1) => {
+      if (spread) holder.style.setProperty('--shift', turned === 0 ? `${-P / 2}px` : turned === L ? `${P / 2}px` : '0px');
+      leaves.forEach((leaf, i) => {
+        const t = i < turned;
+        leaf.classList.toggle('turned', t);
+        leaf.style.zIndex = i === moving ? L + 1 : t ? i + 1 : L - i;
+      });
+      if (moving >= 0) setTimeout(() => sync(), 700);
+      if (spread) {
+        const a = turned * 2, b2 = Math.min(a + 1, pages.length);
+        count.textContent = turned === 0 ? `Cover · ${plural(pages.length, 'page')}` : turned === L ? `Back page · ${pages.length} of ${pages.length}` : a === b2 ? `Page ${a} of ${pages.length}` : `Pages ${a}–${b2} of ${pages.length}`;
+      } else count.textContent = `Page ${turned + 1} of ${pages.length}`;
+    };
+    const step = d => {
+      const max = spread ? L : L - 1;
+      const n = turned + d;
+      if (n < 0 || n > max) { holder.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-d * 12}px)` }, { transform: 'translateX(0)' }], { duration: 260 }); return; }
+      const moving = d > 0 ? turned : turned - 1;
+      turned = n;
+      if (z.s > 1) { z.s = 1; z.x = z.y = 0; applyZoom(true); }
+      sync(moving);
+    };
+
+    // Lift it up from where it lay
+    const from = fromEl && fromEl.getBoundingClientRect();
+    sync();
+    if (from && from.width) {
+      const to = holder.getBoundingClientRect();
+      z.s = Math.max(0.15, from.height / PH);
+      z.x = from.left + from.width / 2 - (to.left + to.width / 2);
+      z.y = from.top + from.height / 2 - (to.top + to.height / 2);
+      applyZoom(false);
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      reader.classList.add('open');
+      z.s = 1; z.x = z.y = 0;
+      zoomer.style.transition = 'transform .6s cubic-bezier(.2,.75,.2,1)';
+      zoomer.style.transform = 'none';
+    }));
+    setTimeout(() => hint.classList.add('fade'), 3500);
+
+    const putDown = () => {
+      document.removeEventListener('keydown', onKey);
+      const back = fromEl && fromEl.isConnected && fromEl.getBoundingClientRect();
+      reader.classList.remove('open');
+      if (back && back.width) {
+        const to = holder.getBoundingClientRect();
+        const s = Math.max(0.15, back.height / (to.height / (z.s || 1)));
+        zoomer.style.transition = 'transform .45s cubic-bezier(.4,0,.6,1)';
+        zoomer.style.transform = `translate(${back.left + back.width / 2 - (to.left + to.width / 2) + z.x}px, ${back.top + back.height / 2 - (to.top + to.height / 2) + z.y}px) scale(${s})`;
+      }
+      setTimeout(() => { reader.remove(); document.body.style.overflow = ''; }, 460);
+    };
+    close.onclick = putDown;
+
+    const onKey = e => {
+      if (e.key === 'Escape') putDown();
+      else if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === '+' || e.key === '=') zoomAt(1.5, vw / 2, vh / 2);
+      else if (e.key === '-' || e.key === '_') zoomAt(1 / 1.5, vw / 2, vh / 2);
+    };
+    document.addEventListener('keydown', onKey);
+
+    // Gestures: swipe to turn, tap edges to turn, pinch and double-tap to zoom, drag to move when zoomed
+    const zoomAt = (f, cx, cy) => {
+      const ns = Math.max(1, Math.min(5, z.s * f));
+      const ox = cx - vw / 2, oy = cy - vh / 2, k2 = ns / z.s;
+      z.x = ox - (ox - z.x) * k2; z.y = oy - (oy - z.y) * k2; z.s = ns;
+      if (ns === 1) { z.x = 0; z.y = 0; }
+      applyZoom(true);
+    };
+    const pts = new Map();
+    let g = null, lastTap = 0, pinch = null;
+    reader.addEventListener('pointerdown', e => {
+      if (e.target.closest('.r-close')) return;
+      reader.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) g = { x: e.clientX, y: e.clientY, zx: z.x, zy: z.y, moved: false, onBook: !!e.target.closest('.r-holder') };
+      if (pts.size === 2) { const [a, b2] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b2.x, a.y - b2.y), s: z.s }; if (g) g.moved = true; }
+    });
+    reader.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) {
+        const [a, b2] = [...pts.values()];
+        const f = (Math.hypot(a.x - b2.x, a.y - b2.y) / pinch.d) * pinch.s / z.s;
+        zoomAt(f, (a.x + b2.x) / 2, (a.y + b2.y) / 2);
+        zoomer.style.transition = 'none';
+        return;
+      }
+      if (!g) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (Math.abs(dx) + Math.abs(dy) > 8) g.moved = true;
+      if (z.s > 1) { z.x = g.zx + dx; z.y = g.zy + dy; applyZoom(false); }
+    });
+    const up = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size || !g) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      const tap = !g.moved, onBook = g.onBook;
+      g = null;
+      if (z.s === 1 && !tap && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { step(dx < 0 ? 1 : -1); return; }
+      if (z.s === 1 && !tap && dy > 70 && dy > Math.abs(dx)) { putDown(); return; }   // swipe down to put it back
+      if (!tap) return;
+      const now = Date.now();
+      if (now - lastTap < 300) { lastTap = 0; zoomAt(z.s > 1 ? 1 / z.s : 2.4, e.clientX, e.clientY); return; }
+      lastTap = now;
+      if (!onBook) { if (z.s === 1) putDown(); return; }
+      if (z.s > 1) return;
+      const rr = holder.getBoundingClientRect();
+      const rel = (e.clientX - rr.left) / rr.width;
+      if (rel > 0.7) step(1); else if (rel < 0.3) step(-1);
+    };
+    reader.addEventListener('pointerup', up);
+    reader.addEventListener('pointercancel', up);
   }
 
   /* Every scan in a grid */
@@ -437,7 +543,6 @@
   document.addEventListener('keydown', e => {
     if (!$('#lightbox').hidden || $('#addDialog').open) return;
     const stage = $('#stage');
-    if (current && mode === 'notes' && stage._keys) stage._keys(e);
   });
 
   $('#deleteBtn').onclick = async () => {
