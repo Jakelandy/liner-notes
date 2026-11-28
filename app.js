@@ -41,6 +41,7 @@
     };
     const safe = (fn, fallback) => async (...a) => { try { return await fn(...a); } catch { return fallback(...a); } };
     return {
+      close: async () => { try { if (dbp) (await dbp).close(); } catch { /* not open */ } dbp = null; mem.clear(); },
       all: safe(() => tx('readonly', s => s.getAll()), () => [...mem.values()]),
       get: safe(id => tx('readonly', s => s.get(id)), id => mem.get(id)),
       put: safe(a => tx('readwrite', s => s.put(a)), a => mem.set(a.id, a)),
@@ -117,6 +118,10 @@
     $('#albumView').hidden = false;
     $('#albumTitle').textContent = album.title;
     $('#albumMeta').textContent = [album.artist, album.year, album.format && album.format.toUpperCase(), album.source].filter(Boolean).join(' · ');
+    $('#albumLinks').replaceChildren(...[
+      album.mbid && h('a', { href: `https://musicbrainz.org/release/${album.mbid}`, target: '_blank', rel: 'noopener' }, 'This edition on MusicBrainz'),
+      album.spotifyAlbumId && h('a', { href: `https://open.spotify.com/album/${album.spotifyAlbumId}`, target: '_blank', rel: 'noopener' }, 'Open in Spotify'),
+    ].filter(Boolean));
     document.title = `${album.title} · Liner Notes`;
     const n = byType(album, 'notes').length;
     $('[data-mode="notes"]').innerHTML = `Liner notes<span class="n">${n || ''}</span>`;
@@ -1045,6 +1050,8 @@
       ? `${np.playing ? 'Playing' : 'Paused'}: ${np.track} by ${np.artist}, from ${np.album.name}.` + (msg ? ` ${msg}` : '')
       : 'Nothing is playing right now. Start a song on any device and its album opens here.';
     $('#spGo').hidden = !(np && np.recordId);
+    $('#spOpen').hidden = !np;
+    if (np) $('#spOpen').href = `https://open.spotify.com/album/${np.albumId}`;
     if (msg && !linked) $('#spMsg').textContent = msg;
   }
 
@@ -1064,6 +1071,22 @@
   $('#spFollow').onchange = () => { SP.follow = $('#spFollow').checked; navigatedFor = null; if (SP.follow) followNow(); };
   $('#spDisconnect').onclick = () => { SP.disconnect(); np = null; drawNp(); drawSpDialog(); };
   $('#spGo').onclick = () => { $('#spDialog').close(); if (np && np.recordId) location.hash = `#/album/${encodeURIComponent(np.recordId)}`; };
+
+  /* ---------- About & privacy ---------- */
+  $('#aboutBtn').onclick = () => $('#aboutDialog').showModal();
+  $('#clearData').onclick = async () => {
+    if (!confirm('Remove your shelf, any scans you uploaded and your Spotify sign-in from this browser? This can’t be undone.')) return;
+    clearTimeout(pollTimer);
+    try {
+      Object.keys(localStorage).filter(k => k.startsWith('ln-sp-') || k === 'liner-notes-seeded').forEach(k => localStorage.removeItem(k));
+    } catch { /* storage blocked */ }
+    await store.close();
+    await new Promise(res => {
+      try { const r = indexedDB.deleteDatabase('liner-notes'); r.onsuccess = r.onerror = r.onblocked = () => res(); }
+      catch { res(); }
+    });
+    location.replace(location.pathname);
+  };
 
   /* ---------- Start ---------- */
   (async () => {

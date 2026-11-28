@@ -1,3 +1,10 @@
+/* Fonts are served from this site (SIL Open Font License, see fonts/LICENSE.txt), not from a font service */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/inter-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/fraunces-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/fraunces-latin-600-normal.woff2") format("woff2"); }
+
 :root {
   --bg: #f3efe7;
   --bg-2: #e9e3d7;
@@ -386,3 +393,15 @@ h1, h2 { font-family: Fraunces, Georgia, serif; font-weight: 600; letter-spacing
 .o-cover-in { position: absolute; top: 0; bottom: 0; right: 0; overflow: hidden; }
 .o-hinge { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(40,40,46,.55), rgba(90,90,98,.3)); }
 .o-hinge.r { left: auto; right: 0; background: linear-gradient(270deg, rgba(40,40,46,.55), rgba(90,90,98,.3)); }
+
+/* Footer and About & privacy */
+.site-foot { max-width: 1200px; margin: 0 auto; padding: 18px clamp(16px, 4vw, 40px) 40px; display: flex; flex-wrap: wrap; gap: .35rem 1.2rem; font-size: .82rem; color: var(--ink-2); border-top: 1px solid var(--line); }
+.site-foot a { color: inherit; }
+.linkish { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.about-dialog { width: min(640px, calc(100vw - 32px)); }
+.about-dialog h3 { font: 600 1.05rem Fraunces, Georgia, serif; margin: 1.3rem 0 .3rem; }
+.about-dialog p { margin: .4rem 0; }
+.about-list { padding-left: 1.2rem; margin: .4rem 0; display: grid; gap: .4rem; }
+.about-foot { justify-content: space-between; align-items: center; }
+.album-links { margin: .25rem 0 0; font-size: .88rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+.album-links:empty { display: none; }

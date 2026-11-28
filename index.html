@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Liner Notes</title>
   <meta name="description" content="Hold your records again: front cover, back cover, liner notes and the disc itself.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -34,6 +32,7 @@
       <div>
         <h1 id="albumTitle" class="album-title"></h1>
         <p id="albumMeta" class="album-meta"></p>
+        <p id="albumLinks" class="album-links"></p>
       </div>
       <div class="album-actions">
         <button class="btn ghost" id="editionsBtn">Other editions</button>
@@ -51,6 +50,45 @@
     <section class="stage" id="stage" aria-live="polite"></section>
     <p class="hint" id="hint"></p>
   </main>
+
+  <footer class="site-foot">
+    <button type="button" class="linkish" id="aboutBtn">About &amp; privacy</button>
+    <span>Scans from the <a href="https://coverartarchive.org" target="_blank" rel="noopener">Cover Art Archive</a></span>
+    <span>Album data from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a></span>
+    <span>Now playing from <a href="https://www.spotify.com" target="_blank" rel="noopener">Spotify</a></span>
+  </footer>
+
+  <!-- About & privacy -->
+  <dialog id="aboutDialog" class="dialog about-dialog">
+    <form method="dialog" class="dialog-inner">
+      <div class="dialog-head">
+        <h2>About &amp; privacy</h2>
+        <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+      </div>
+      <p>Liner Notes shows your records the way they are in your hands: the front and back, the liner notes, and the disc itself. It's a personal project by Jake Landy, and the <a href="https://github.com/Jakelandy/liner-notes" target="_blank" rel="noopener">code is on GitHub</a>.</p>
+
+      <h3>What's stored, and where</h3>
+      <p>Everything stays in this browser on this device: your shelf, any scans you upload, and your Spotify sign-in. There's no Liner Notes server, no accounts, no analytics, no ads and no cookies. Nobody else can see your shelf or what you play, including whoever runs this site.</p>
+
+      <h3>Who the site talks to</h3>
+      <ul class="about-list">
+        <li><b>Spotify</b>, only once you connect it, to see what's playing. It can't change anything in your account. Disconnect from the Spotify button at any time, and you can also remove access at <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">spotify.com/account/apps</a>.</li>
+        <li><b>MusicBrainz</b> and the <b>Cover Art Archive</b> (scans are stored by the <b>Internet Archive</b>), to find album details and scans. They see which albums are looked up.</li>
+        <li><b>GitHub Pages</b>, which hosts this site.</li>
+      </ul>
+      <p>Like any website, each of these sees your IP address and browser when the site contacts it. The fonts come from this site, not from a font service.</p>
+
+      <h3>Credits</h3>
+      <p>Scans are contributed to the Cover Art Archive by MusicBrainz volunteers. The artwork belongs to its copyright holders. Album data comes from MusicBrainz, and what's playing (with cover art when there are no scans) from Spotify. Typefaces: Fraunces and Inter, under the SIL Open Font License.</p>
+
+      <h3>Clear my data</h3>
+      <p>This removes your shelf, any scans you uploaded and your Spotify sign-in from this browser. It can't be undone.</p>
+      <div class="dialog-foot about-foot">
+        <span class="muted small">Last updated November 2026</span>
+        <button type="button" class="btn ghost danger" id="clearData">Clear my data</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Add / edit dialog -->
   <dialog id="addDialog" class="dialog">
@@ -125,6 +163,7 @@
       </div>
       <div id="spLinked" hidden>
         <p id="spNow" class="sp-now"></p>
+        <p class="small muted" id="spAttr">Now playing from <a href="https://www.spotify.com" target="_blank" rel="noopener">Spotify</a>. <a id="spOpen" href="#" target="_blank" rel="noopener">Open this album in Spotify</a></p>
         <label class="check"><input type="checkbox" id="spFollow"> Open each album when it starts playing</label>
         <p class="muted small" style="margin-top:.6rem">New albums are saved to your shelf the first time they play. When no collector has scanned a release, you get Spotify’s cover until you add scans.</p>
         <div class="dialog-foot sp-foot">

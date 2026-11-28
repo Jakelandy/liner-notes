@@ -30,6 +30,10 @@ To run your own copy with your own Spotify app, create an app in the dashboard w
 
 Sign-in uses Spotify's browser-only flow (PKCE), so there's no client secret and no server. The app only asks to see what's playing, and the sign-in is kept in this browser.
 
+## Privacy
+
+There's no server, no accounts, no analytics and no cookies. The shelf, uploaded scans and Spotify sign-in stay in the visitor's browser, and **About & privacy** in the footer explains this and has a **Clear my data** button. The site contacts Spotify (only once connected), MusicBrainz, the Cover Art Archive and the Internet Archive. The fonts (Fraunces and Inter, SIL Open Font License, see `fonts/LICENSE.txt`) are served from the site itself.
+
 ## Running it
 
 No build step and no dependencies. Every push to `main` publishes the site to GitHub Pages (see `.github/workflows/pages.yml`).
