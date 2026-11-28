@@ -15,7 +15,10 @@
       <span class="brand-disc" aria-hidden="true"></span>
       <span>Liner Notes</span>
     </button>
-    <button class="btn primary" id="addBtn">+ Add a record</button>
+    <div class="topbar-actions">
+      <button class="btn np-btn" id="npBtn">Connect Spotify</button>
+      <button class="btn primary" id="addBtn">+ Add a record</button>
+    </div>
   </header>
 
   <!-- Shelf -->
@@ -93,6 +96,41 @@
         <ul id="upList" class="up-list"></ul>
         <div class="dialog-foot">
           <button type="button" class="btn primary" id="saveUpload">Save to shelf</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Spotify -->
+  <dialog id="spDialog" class="dialog sp-dialog">
+    <form method="dialog" class="dialog-inner">
+      <div class="dialog-head">
+        <h2>Follow Spotify</h2>
+        <button class="icon-btn" value="cancel" aria-label="Close">✕</button>
+      </div>
+      <div id="spSetup">
+        <p class="muted">Play a song on Spotify, on any device, and your shelf opens that album with the scans of that exact release, found by its barcode. It takes a few minutes to set up once.</p>
+        <ol class="steps">
+          <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer dashboard</a>, sign in with your Spotify account and choose <b>Create app</b>. Any name and description will do.</li>
+          <li>Under <b>Redirect URIs</b>, add this address exactly, and tick <b>Web API</b>:
+            <div class="copy-row"><code id="spRedirect"></code><button type="button" class="btn ghost" id="spCopy">Copy</button></div>
+            <p id="spLocalWarn" class="warn" hidden>Spotify doesn’t accept “localhost” addresses. Open this page at 127.0.0.1 instead (for example http://127.0.0.1:8000/) and copy the address again.</p>
+          </li>
+          <li>Save, then copy the app’s <b>Client ID</b> from its Settings page and paste it here.</li>
+        </ol>
+        <div class="row">
+          <input id="spClient" placeholder="Client ID" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn primary" id="spConnect">Connect Spotify</button>
+        </div>
+        <p id="spMsg" class="warn" role="status"></p>
+      </div>
+      <div id="spLinked" hidden>
+        <p id="spNow" class="sp-now"></p>
+        <label class="check"><input type="checkbox" id="spFollow"> Open each album when it starts playing</label>
+        <p class="muted small" style="margin-top:.6rem">New albums are saved to your shelf the first time they play. When no collector has scanned a release, you get Spotify’s cover until you add scans.</p>
+        <div class="dialog-foot sp-foot">
+          <button type="button" class="btn ghost danger" id="spDisconnect">Disconnect</button>
+          <button type="button" class="btn primary" id="spGo">Show this record</button>
         </div>
       </div>
     </form>

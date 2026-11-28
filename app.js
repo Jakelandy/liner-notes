@@ -66,6 +66,7 @@
   /* ---------- Routing ---------- */
   let current = null;   // album being viewed
   let mode = 'sleeve';
+  let np = null;        // what Spotify is playing, once connected
 
   async function route() {
     const m = location.hash.match(/^#\/album\/(.+?)(?:\/(\w+))?$/);
@@ -134,6 +135,7 @@
     const stage = $('#stage');
     stage.replaceChildren();
     stage._keys = null;
+    stage._setSpin = null;
     $('#hint').textContent = '';
     ({ sleeve: renderSleeve, notes: renderNotes, record: renderRecord, all: renderAll })[mode](stage, current);
   }
@@ -342,7 +344,15 @@
     stage.append(h('div', { style: 'display:grid;gap:28px;justify-items:center' },
       rs, h('div', { class: 'pager', style: 'margin:0' }, outBtn, spinBtn, sideBtn, zoomBtn)));
     setHint();
-    setTimeout(() => { if (current === album && mode === 'record' && !rs.classList.contains('out')) outBtn.click(); }, 500);
+    stage._setSpin = on => {
+      if (on && !rs.classList.contains('out')) outBtn.click();
+      if (on !== disc.classList.contains('spinning') && rs.classList.contains('out')) spinBtn.click();
+    };
+    setTimeout(() => {
+      if (current !== album || mode !== 'record') return;
+      if (!rs.classList.contains('out')) outBtn.click();
+      if (np && np.playing && np.recordId === album.id) stage._setSpin(true);
+    }, 500);
   }
 
   /* Every scan in a grid */
@@ -650,6 +660,210 @@
   [$('#qAlbum'), $('#qArtist')].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }));
   $('#onlyNotes').onchange = () => { if ($('#onlyNotes').checked) [...$$('.result')].sort((a, b) => b._score - a._score).forEach(r => $('#results').append(r)); };
 
+  /* ---------- Spotify: open whatever album is playing ---------- */
+  const SP = (() => {
+    const get = k => { try { return localStorage.getItem('ln-sp-' + k); } catch { return null; } };
+    const set = (k, v) => { try { if (v == null) localStorage.removeItem('ln-sp-' + k); else localStorage.setItem('ln-sp-' + k, v); } catch { /* storage blocked */ } };
+    const redirectUri = () => location.origin + location.pathname;
+    const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+    async function login(clientId) {
+      const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+      const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+      const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+      set('client', clientId); set('verifier', verifier); set('state', state); set('return', location.hash);
+      const p = new URLSearchParams({
+        response_type: 'code', client_id: clientId, redirect_uri: redirectUri(), state,
+        scope: 'user-read-currently-playing user-read-playback-state',
+        code_challenge_method: 'S256', code_challenge: challenge,
+      });
+      location.assign('https://accounts.spotify.com/authorize?' + p);
+    }
+    async function token(body) {
+      const r = await fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body),
+      });
+      if (!r.ok) throw new Error('token ' + r.status);
+      const t = await r.json();
+      set('access', t.access_token);
+      set('expires', String(Date.now() + ((t.expires_in || 3600) - 60) * 1000));
+      if (t.refresh_token) set('refresh', t.refresh_token);
+    }
+    // Called on load: finishes sign-in when Spotify sends the browser back here
+    async function finishLogin() {
+      const q = new URLSearchParams(location.search);
+      if (!q.has('code') && !q.has('error')) return null;
+      const stateOk = q.get('state') && q.get('state') === get('state');
+      history.replaceState(null, '', location.pathname + (get('return') || ''));
+      try {
+        if (q.has('error')) return 'denied';
+        if (!stateOk) return 'failed';
+        await token({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirectUri(), client_id: get('client'), code_verifier: get('verifier') });
+        return 'ok';
+      } catch { return 'failed'; } finally { set('verifier', null); set('state', null); }
+    }
+    async function accessToken() {
+      if (get('access') && Date.now() < Number(get('expires') || 0)) return get('access');
+      if (!get('refresh')) return null;
+      await token({ grant_type: 'refresh_token', refresh_token: get('refresh'), client_id: get('client') });
+      return get('access');
+    }
+    async function api(path) {
+      const t = await accessToken();
+      if (!t) throw new Error('signed out');
+      const r = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + t } });
+      if (r.status === 204) return null;
+      if (r.status === 401) { set('access', null); throw new Error('expired'); }
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }
+    return {
+      login, finishLogin, api, redirectUri,
+      connected: () => !!get('refresh'),
+      disconnect: () => ['access', 'refresh', 'expires'].forEach(k => set(k, null)),
+      get clientId() { return get('client') || ''; },
+      get follow() { return get('follow') !== '0'; },
+      set follow(v) { set('follow', v ? '1' : '0'); },
+    };
+  })();
+
+  const richness = mapped => {
+    const c = t => mapped.filter(m => m.type === t).length;
+    return (c('back') ? 3 : 0) + c('notes') * 2 + (c('disc') ? 1 : 0) + (c('front') ? 1 : 0);
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Find (or build and save) the shelf record for a Spotify album
+  async function recordForSpotify(spAlbum) {
+    const existing = (await store.all()).find(a => a.spotifyAlbumId === spAlbum.id);
+    if (existing) return existing;
+    const artist = (spAlbum.artists || []).map(a => a.name).join(', ');
+    let upc = null;
+    try { const full = await SP.api('/albums/' + spAlbum.id); upc = full && full.external_ids && full.external_ids.upc; } catch { /* fall back to a name search */ }
+
+    let releases = [], byBarcode = false;
+    if (upc) {
+      const d = await fetchJson(`${MB}?query=${encodeURIComponent('barcode:' + upc.replace(/^0+(?=\d{12})/, ''))}&fmt=json&limit=10`).catch(() => null);
+      releases = (d && d.releases) || [];
+      byBarcode = releases.length > 0;
+      if (!byBarcode) await sleep(1100);   // MusicBrainz allows one request a second
+    }
+    if (!releases.length) {
+      const query = `release:${q(spAlbum.name.replace(/\s*[([].*?(remaster|deluxe|edition|version).*?[)\]]/ig, ''))}` + (artist ? ` AND artist:${q(artist.split(',')[0])}` : '');
+      const d = await fetchJson(`${MB}?query=${encodeURIComponent(query)}&fmt=json&limit=10`).catch(() => null);
+      releases = (d && d.releases) || [];
+    }
+
+    const checked = await Promise.all(releases.slice(0, 8).map(async rel => {
+      let imgs = [];
+      try { const d = await fetchJson(CAA + rel.id); imgs = (d && d.images) || []; } catch { /* no scans */ }
+      const mapped = mapCaa(imgs);
+      return { rel, mapped, s: mapped.length ? richness(mapped) : -1 };
+    }));
+    const best = checked.filter(c => c.s >= 0).sort((a, b) => b.s - a.s)[0] || null;
+
+    const images = best ? best.mapped : [];
+    const cover = (spAlbum.images || [])[0];
+    if (!images.some(i => i.type === 'front') && cover) images.unshift({ type: 'front', src: cover.url, full: cover.url, comment: 'From Spotify' });
+    const rec = {
+      id: 'sp-' + spAlbum.id, spotifyAlbumId: spAlbum.id, mbid: best ? best.rel.id : undefined,
+      title: spAlbum.name, artist, year: (spAlbum.release_date || '').slice(0, 4),
+      format: best ? formatOf(best.rel) : 'cd',
+      source: best ? (byBarcode ? 'Cover Art Archive · matched by barcode' : 'Cover Art Archive') : 'Spotify',
+      added: Date.now(), images,
+    };
+    await store.put(rec);
+    return rec;
+  }
+
+  let pollTimer = null, navigatedFor = null, resolvingFor = null;
+  async function pollSpotify() {
+    clearTimeout(pollTimer);
+    if (!SP.connected()) { np = null; drawNp(); return; }
+    let next = 20000;
+    try {
+      const d = await SP.api('/me/player/currently-playing');
+      const item = d && d.currently_playing_type === 'track' ? d.item : null;
+      if (item && item.album) {
+        const same = np && np.albumId === item.album.id;
+        np = {
+          albumId: item.album.id, album: item.album, track: item.name,
+          artist: (item.artists || []).map(a => a.name).join(', '),
+          playing: !!d.is_playing, recordId: same ? np.recordId : null,
+        };
+        if (!np.recordId && resolvingFor !== np.albumId) {
+          const forId = resolvingFor = np.albumId;
+          drawNp('Finding the scans…');
+          recordForSpotify(item.album).then(rec => {
+            if (np && np.albumId === forId) { np.recordId = rec.id; followNow(); }
+            if (!current) showShelf();
+          }).catch(() => {}).finally(() => { if (resolvingFor === forId) resolvingFor = null; drawNp(); });
+        }
+        next = np.playing ? 8000 : 20000;
+      } else {
+        np = null;
+      }
+      followNow();
+    } catch (e) {
+      if (/^token 40/.test(e.message)) SP.disconnect();   // access was revoked
+    }
+    drawNp();
+    if (document.hidden) next = Math.max(next, 30000);
+    pollTimer = setTimeout(pollSpotify, next);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && SP.connected()) pollSpotify(); });
+
+  function followNow() {
+    if (!np || !np.recordId) return;
+    if (current && current.id === np.recordId && $('#stage')._setSpin) $('#stage')._setSpin(np.playing);
+    if (!SP.follow || navigatedFor === np.recordId) return;
+    if (dlg.open || $('#spDialog').open || !$('#lightbox').hidden) return;   // don't yank the page away mid-task
+    navigatedFor = np.recordId;
+    if (!(current && current.id === np.recordId)) {
+      location.hash = `#/album/${encodeURIComponent(np.recordId)}/${current ? mode : 'sleeve'}`;
+    }
+  }
+
+  function drawNp(status) {
+    const btn = $('#npBtn');
+    btn.classList.toggle('live', !!(np && np.playing));
+    if (!SP.connected()) { btn.textContent = 'Connect Spotify'; btn.title = 'Open albums as you play them on Spotify'; }
+    else if (np) {
+      btn.textContent = `${np.playing ? '' : '❚❚ '}${np.track} · ${np.artist}`;
+      btn.title = status || (np.playing ? 'Now playing on Spotify' : 'Paused on Spotify');
+    } else { btn.textContent = 'Spotify · nothing playing'; btn.title = 'Play something on Spotify and it opens here'; }
+    if ($('#spDialog').open) drawSpDialog(status);
+  }
+
+  function drawSpDialog(msg) {
+    const linked = SP.connected();
+    $('#spSetup').hidden = linked;
+    $('#spLinked').hidden = !linked;
+    $('#spRedirect').textContent = SP.redirectUri();
+    $('#spLocalWarn').hidden = location.hostname !== 'localhost';
+    if (!$('#spClient').value) $('#spClient').value = SP.clientId;
+    $('#spFollow').checked = SP.follow;
+    $('#spNow').textContent = np
+      ? `${np.playing ? 'Playing' : 'Paused'}: ${np.track} by ${np.artist}, from ${np.album.name}.` + (msg ? ` ${msg}` : '')
+      : 'Nothing is playing right now. Start a song on any device and its album opens here.';
+    $('#spGo').hidden = !(np && np.recordId);
+    if (msg && !linked) $('#spMsg').textContent = msg;
+  }
+
+  $('#npBtn').onclick = () => { $('#spMsg').textContent = ''; drawSpDialog(); $('#spDialog').showModal(); };
+  $('#spCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(SP.redirectUri()); $('#spCopy').textContent = 'Copied'; } catch { /* select it instead */ }
+    setTimeout(() => { $('#spCopy').textContent = 'Copy'; }, 1500);
+  };
+  $('#spConnect').onclick = () => {
+    const id = $('#spClient').value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) { $('#spMsg').textContent = 'That doesn’t look like a Client ID. It’s 32 letters and numbers, on your app’s Settings page.'; $('#spClient').focus(); return; }
+    SP.login(id);
+  };
+  $('#spFollow').onchange = () => { SP.follow = $('#spFollow').checked; navigatedFor = null; if (SP.follow) followNow(); };
+  $('#spDisconnect').onclick = () => { SP.disconnect(); np = null; drawNp(); drawSpDialog(); };
+  $('#spGo').onclick = () => { $('#spDialog').close(); if (np && np.recordId) location.hash = `#/album/${encodeURIComponent(np.recordId)}`; };
+
   /* ---------- Start ---------- */
   (async () => {
     let seeded = false;
@@ -658,6 +872,13 @@
       await store.put({ ...window.DEMO_ALBUM, added: 1 });
       try { localStorage.setItem('liner-notes-seeded', '1'); } catch { /* ignore */ }
     }
+    const signIn = await SP.finishLogin();
     route();
+    drawNp();
+    if (signIn === 'denied' || signIn === 'failed') {
+      $('#spMsg').textContent = signIn === 'denied' ? 'Spotify wasn’t connected, because access was declined.' : 'Spotify couldn’t finish connecting. Check the Client ID and that the redirect address matches exactly, then try again.';
+      drawSpDialog(); $('#spDialog').showModal();
+    }
+    pollSpotify();
   })();
 })();

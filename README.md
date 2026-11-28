@@ -14,6 +14,20 @@ A record shelf where each album is the whole object, not just a cover thumbnail:
 
 Your shelf is saved in your browser (IndexedDB). A sample record, *Night Ferry* by The Paper Lanterns (made up, with original artwork), is added on first run.
 
+## Follow Spotify
+
+Connect Spotify and the shelf opens whatever album you're playing, on any device, and follows you from album to album. The record view spins while the music plays and stops when you pause.
+
+Each album is matched to its exact release by barcode (Spotify's UPC, looked up on MusicBrainz), so you get that release's own back cover and booklet. When the barcode isn't on MusicBrainz, it falls back to searching by title and artist. When nobody has scanned the release, you get Spotify's cover until you add scans. Albums are saved to your shelf the first time they play.
+
+Setup, once (the app walks you through it from the **Connect Spotify** button):
+
+1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard), with **Web API** ticked.
+2. Add the page's address as a Redirect URI. Spotify doesn't accept `localhost`, so locally use `http://127.0.0.1:8000/`.
+3. Paste the app's Client ID into Liner Notes and sign in.
+
+Sign-in uses Spotify's browser-only flow (PKCE), so there's no client secret and no server. The app only asks to see what's playing, and the sign-in is kept in this browser.
+
 ## Running it
 
 No build step and no dependencies. Serve the folder with any static server:
@@ -21,7 +35,7 @@ No build step and no dependencies. Serve the folder with any static server:
 ```sh
 cd liner-notes
 python3 -m http.server 8000
-# open http://localhost:8000
+# open http://127.0.0.1:8000
 ```
 
 It also works on GitHub Pages or any static host.
