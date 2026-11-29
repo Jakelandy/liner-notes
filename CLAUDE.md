@@ -19,6 +19,10 @@ A static web app that shows records as physical objects in 3D: front and back, l
 - Every push to `main` publishes to GitHub Pages (`.github/workflows/pages.yml`). Check the run in the repo's Actions.
 - The workflow rewrites `app.js`, `demo.js` and `styles.css` in `index.html` to `?v=<commit>` addresses. Without that, phones cached for up to 10 minutes paired a new page with old code and showed a blank page. Keep new scripts or stylesheets in that step.
 
+## Installable app
+
+- `manifest.webmanifest`, `icons/` and the offline helper `sw.js` make the site installable (Chrome/Edge install, Safari Add to Dock, iPhone Add to Home Screen). `sw.js` handles only this site's own files: the page is network-first, everything else is served from the saved copy and refreshed in the background. A new top-level file the app needs offline goes in `SHELL` in `sw.js` and in the workflow's copy step.
+
 ## Things that bit before
 
 - **MusicBrainz allows about one request a second.** Every MusicBrainz call goes through `mbJson()`, a paced queue with retries. A refused request used to look like "no results".

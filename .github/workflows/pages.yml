@@ -26,7 +26,8 @@ jobs:
         run: |
           mkdir _site
           cp index.html app.js demo.js styles.css _site/
-          cp -r fonts _site/
+          cp manifest.webmanifest sw.js _site/
+          cp -r fonts icons _site/
       - name: Give the scripts and styles this version's address
         # Browsers keep files for up to 10 minutes. Versioned addresses stop a phone from pairing a new
         # page with an older copy of the app's code, which left the page blank.

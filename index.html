@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Liner Notes</title>
   <meta name="description" content="Hold your records again: front cover, back cover, liner notes and the disc itself.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#f3efe7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#15130f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Liner Notes">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -51,6 +58,7 @@
   </main>
 
   <footer class="site-foot">
+    <button type="button" class="linkish" id="installBtn" hidden>Install the app</button>
     <button type="button" class="linkish" id="aboutBtn">About &amp; privacy</button>
     <span>Scans from the <a href="https://coverartarchive.org" target="_blank" rel="noopener">Cover Art Archive</a></span>
     <span>Album data from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a></span>
@@ -79,6 +87,15 @@
 
       <h3>Credits</h3>
       <p>Scans are contributed to the Cover Art Archive by MusicBrainz volunteers. The artwork belongs to its copyright holders. Album data comes from MusicBrainz, and what's playing (with cover art when there are no scans) from Spotify. Typefaces: Fraunces and Inter, under the SIL Open Font License.</p>
+
+      <h3>Install it as an app</h3>
+      <p>Liner Notes can live on your computer or phone like any other app, in its own window with its own icon, and it opens offline.</p>
+      <ul class="about-list">
+        <li><b>Chrome or Edge</b> (Mac, Windows, Linux, Android): choose <b>Install the app</b> at the bottom of the page, or the install icon at the right of the address bar.</li>
+        <li><b>Safari on a Mac</b>: <b>File</b> → <b>Add to Dock</b>.</li>
+        <li><b>iPhone and iPad</b>: the <b>Share</b> button → <b>Add to Home Screen</b>.</li>
+      </ul>
+      <p>The installed app is this same site, so it updates itself and keeps the same shelf in that browser.</p>
 
       <h3>Clear my data</h3>
       <p>This removes your shelf, any scans you uploaded and your Spotify sign-in from this browser. It can't be undone.</p>

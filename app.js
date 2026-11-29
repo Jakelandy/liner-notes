@@ -1193,6 +1193,21 @@
     location.replace(location.pathname);
   };
 
+  /* ---------- Install as an app ---------- */
+  // Browsers that can install it (Chrome, Edge) offer it here; Safari users follow the steps in About & privacy
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('#installBtn').hidden = false; });
+  window.addEventListener('appinstalled', () => { installPrompt = null; $('#installBtn').hidden = true; });
+  $('#installBtn').onclick = async () => {
+    if (!installPrompt) { $('#aboutDialog').showModal(); return; }
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch { /* dismissed */ }
+    installPrompt = null; $('#installBtn').hidden = true;
+  };
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* works without it, just not offline */ });
+  }
+
   /* ---------- Start ---------- */
   (async () => {
     let seeded = false;
